@@ -717,8 +717,8 @@ Namespace Jet
 
             Lbl("ข้อมูลร้าน (ลูกค้าเห็นในปุ่มติดต่อร้าน)", 18, 14, True)
             txtShop = Field("ชื่อร้าน", 44, Config.GetVal("SHOP", "เปรียว จูนเนอร์"))
-            txtLine = Field("LINE ID", 84, Config.GetVal("LINE", ""))
-            txtPhone = Field("เบอร์โทร", 124, Config.GetVal("PHONE", "087-065-6088"))
+            txtLine = Field("LINE ID", 84, Config.GetVal("LINE", "Preawtuner"))
+            txtPhone = Field("เบอร์โทร", 124, Config.GetVal("PHONE", "0870656088"))
 
             Lbl("ความปลอดภัย", 18, 170, True)
             txtPass = Field("ตั้งรหัสแอดมินใหม่ (เว้นว่าง=ไม่เปลี่ยน)", 196, "")
@@ -817,8 +817,7 @@ Namespace Jet
         Private origSize As Size
         Private ReadOnly origBounds As New Dictionary(Of Control, Rectangle)()
         Private ReadOnly origFont As New Dictionary(Of Control, Single)()
-        Private lblClock As Label
-        Private ctmr As Timer
+        Private lblLic As Label
         Private curMod As ModuleCfg
         Private fileBuf() As Byte
         Private fileName As String = ""
@@ -854,7 +853,6 @@ Namespace Jet
             cboIface = New ComboBox() : cboIface.Left = 346 : cboIface.Top = 100 : cboIface.Width = 250 : cboIface.DropDownStyle = ComboBoxStyle.DropDownList : cboIface.FlatStyle = FlatStyle.Flat : cboIface.BackColor = Color.FromArgb(18, 28, 48) : cboIface.ForeColor = Color.White : Me.Controls.Add(cboIface)
             NiceButton("รีเฟรช", 604, 99, 78, AddressOf OnRefresh, Color.FromArgb(44, 72, 120))
             lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font("Segoe UI", 13, FontStyle.Bold) : lblV.Left = 770 : lblV.Top = 92 : lblV.Width = 190 : lblV.BackColor = Color.Transparent : Me.Controls.Add(lblV)
-            lblClock = New Label() : lblClock.ForeColor = Color.White : lblClock.Font = New Font("Segoe UI", 11) : lblClock.Left = 560 : lblClock.Top = 18 : lblClock.Width = 400 : lblClock.Height = 24 : lblClock.TextAlign = ContentAlignment.MiddleRight : lblClock.BackColor = Color.Transparent : Me.Controls.Add(lblClock)
 
             NiceButton("เชื่อมต่อ", 346, 138, 120, AddressOf OnConnect, Color.FromArgb(30, 111, 224))
             NiceButton("ตัดการเชื่อมต่อ", 472, 138, 128, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
@@ -886,9 +884,12 @@ Namespace Jet
             pbar.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
             AddHandler pbar.Paint, AddressOf PaintProg : Me.Controls.Add(pbar)
 
-            lblStatus = New Label() : lblStatus.Left = 24 : lblStatus.Top = 624 : lblStatus.Width = 560 : lblStatus.Height = 24
+            lblStatus = New Label() : lblStatus.Left = 24 : lblStatus.Top = 624 : lblStatus.Width = 380 : lblStatus.Height = 24
             lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font("Segoe UI", 9)
             lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
+            lblLic = New Label() : lblLic.Left = 420 : lblLic.Top = 626 : lblLic.Width = 270 : lblLic.Height = 20
+            lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight
+            lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
             Dim bContact = NiceButton("ติดต่อร้าน", 700, 620, 120, AddressOf OnContact, Color.FromArgb(30, 111, 224))
             bContact.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
             Dim bAdmin = NiceButton("แอดมิน", 828, 620, 110, AddressOf OnAdmin, Color.FromArgb(60, 70, 100))
@@ -897,8 +898,6 @@ Namespace Jet
 
             vtmr = New Timer() : vtmr.Interval = 2000 : AddHandler vtmr.Tick, AddressOf OnVTick : vtmr.Start()
             utmr = New Timer() : utmr.Interval = 1500 : AddHandler utmr.Tick, AddressOf OnUpdTick : utmr.Start()
-            ctmr = New Timer() : ctmr.Interval = 1000 : AddHandler ctmr.Tick, AddressOf OnClockTick : ctmr.Start()
-            OnClockTick(Nothing, Nothing)
 
             Log(AppInfo.APP_NAME & " V" & AppInfo.VERSION & " พร้อมใช้งาน")
             Log("เลือกยี่ห้อ/รุ่นทางซ้าย แล้วกดเชื่อมต่อ")
@@ -1185,20 +1184,15 @@ Namespace Jet
         End Sub
 
         Private Sub RefreshStatus()
-            lblStatus.Text = AppInfo.APP_NAME & "  V" & AppInfo.VERSION & "   ·   " & Config.GetVal("SHOP", AppInfo.SHOP) &
-                "   ·   License: " & Lic.LicenseExpiry()
-        End Sub
-
-        Private Sub OnClockTick(s As Object, e As EventArgs)
-            Dim th() As String = {"อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"}
-            Dim n = Date.Now
-            lblClock.Text = "วัน" & th(CInt(n.DayOfWeek)) & "  " & n.ToString("dd/MM/yyyy  HH:mm:ss")
+            lblStatus.Text = AppInfo.APP_NAME & "  V" & AppInfo.VERSION & "   ·   " & Config.GetVal("SHOP", AppInfo.SHOP)
+            lblLic.Text = "License: " & Lic.LicenseExpiry()
         End Sub
 
         Private Sub OnContact(s As Object, e As EventArgs)
             MessageBox.Show("ติดต่อ " & Config.GetVal("SHOP", AppInfo.SHOP) & vbCrLf & vbCrLf &
-                "LINE: " & Config.GetVal("LINE", "-") & vbCrLf &
-                "โทร: " & Config.GetVal("PHONE", "-"), "ติดต่อร้าน", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                "LINE: " & Config.GetVal("LINE", "Preawtuner") & vbCrLf &
+                "โทร: " & Config.GetVal("PHONE", "0870656088") & vbCrLf & vbCrLf &
+                "License: " & Lic.LicenseExpiry(), "ติดต่อร้าน", MessageBoxButtons.OK, MessageBoxIcon.Information)
         End Sub
 
         Private Sub OnAdmin(s As Object, e As EventArgs)
