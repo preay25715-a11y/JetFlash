@@ -1134,14 +1134,16 @@ Namespace Jet
         ' วาดข้อความ node เอง: ตัวที่เลือก = แดง หนา, ที่เหลือ = ขาว
         Private Sub OnDrawNode(s As Object, e As DrawTreeNodeEventArgs)
             Dim selected = (e.State And TreeNodeStates.Selected) <> 0
+            ' ขยายกรอบวาดถึงขอบขวา กันตัวหนา (กว้างกว่า) ถูกตัดช่วงท้าย
+            Dim rc As New Rectangle(e.Bounds.Left, e.Bounds.Top, Math.Max(e.Bounds.Width, tvMods.ClientSize.Width - e.Bounds.Left), e.Bounds.Height)
             Using bg As New SolidBrush(tvMods.BackColor)
-                e.Graphics.FillRectangle(bg, e.Bounds)
+                e.Graphics.FillRectangle(bg, rc)
             End Using
             Dim style = If(selected, FontStyle.Bold, FontStyle.Regular)
             Using f As New Font(tvMods.Font, style)
                 Dim col = If(selected, Color.FromArgb(255, 70, 70), Color.White)
-                TextRenderer.DrawText(e.Graphics, e.Node.Text, f, e.Bounds, col,
-                    TextFormatFlags.GlyphOverhangPadding Or TextFormatFlags.NoPrefix Or TextFormatFlags.VerticalCenter)
+                TextRenderer.DrawText(e.Graphics, e.Node.Text, f, rc, col,
+                    TextFormatFlags.GlyphOverhangPadding Or TextFormatFlags.NoPrefix Or TextFormatFlags.VerticalCenter Or TextFormatFlags.NoClipping Or TextFormatFlags.Left)
             End Using
         End Sub
 
