@@ -1293,17 +1293,119 @@ Namespace Jet
         End Sub
 
         ' ----- flash (วางโครง) -----
+        ' ===== พารามิเตอร์ flash (ตั้งตามกล่องแต่ละรุ่น) =====
+        Private flashAddr As UInteger = &H0UI          ' ที่อยู่เริ่มของหน่วยความจำ
+        Private flashSize As UInteger = &H100000UI     ' ขนาดที่จะอ่าน (ตัวอย่าง 1MB) — ตั้งตามกล่อง
+        Private Const UDS_BLK As Integer = 256         ' ขนาดบล็อกต่อครั้ง (เขียน)
+
+        ' seed -> key : *** ใส่สูตรจริงของกล่องตรงนี้ *** (ตอนนี้ placeholder: คืน seed กลับ ใช้ได้เฉพาะกล่องไม่ล็อก)
+        Private Function Seed2Key(seed As Byte()) As Byte()
+            Return seed
+        End Function
+
+        Private Function Addr4(v As UInteger) As Byte()
+            Return New Byte() {CByte((v >> 24) And &HFF), CByte((v >> 16) And &HFF), CByte((v >> 8) And &HFF), CByte(v And &HFF)}
+        End Function
+
+        ' ส่ง UDS แล้วรอผลบวก (จัดการ responsePending 0x78); คืน Nothing ถ้า negative/timeout
+        Private Function Uds(req As Byte(), timeout As Integer) As Byte()
+            dev.SendCmd(req)
+            Dim deadline = Environment.TickCount + timeout
+            While Environment.TickCount < deadline
+                Dim b = dev.ReadResp(200)
+                If b Is Nothing OrElse b.Length = 0 Then Continue While
+                If b(0) = &H7F Then
+                    If b.Length >= 3 AndAlso b(2) = &H78 Then
+                        deadline = Environment.TickCount + timeout   ' ECU ขอเวลาเพิ่ม
+                        Continue While
+                    End If
+                    Return Nothing
+                End If
+                Return b
+            End While
+            Return Nothing
+        End Function
+
+        Private Function SecurityAccess() As Boolean
+            Log("  security access: ขอ seed (27 01)")
+            Dim r = Uds(New Byte() {&H27, &H1}, 2000)
+            If r Is Nothing OrElse r.Length < 2 OrElse r(0) <> &H67 Then Return False
+            Dim seed(r.Length - 3) As Byte
+            Array.Copy(r, 2, seed, 0, r.Length - 2)
+            Dim allZero = True
+            For Each x In seed
+                If x <> 0 Then allZero = False
+            Next
+            If allZero Then Log("  seed = 0 (ปลดล็อกอยู่แล้ว)") : Return True
+            Dim key = Seed2Key(seed)
+            Dim sk(key.Length + 1) As Byte : sk(0) = &H27 : sk(1) = &H2
+            Array.Copy(key, 0, sk, 2, key.Length)
+            Log("  security access: ส่ง key (27 02)")
+            Dim r2 = Uds(sk, 2000)
+            Return r2 IsNot Nothing AndAlso r2.Length >= 1 AndAlso r2(0) = &H67
+        End Function
+
+        ' ----- อ่าน flash (RequestUpload 35 -> TransferData 36 loop) -----
         Private Sub OnReadFlash(s As Object, e As EventArgs)
-            Log(vbCrLf & "[อ่าน flash] (เดโม่สถานะ) — ต้องใส่โปรโตคอลอ่านของ " & If(curMod Is Nothing, "โมดูล", curMod.Label) & " ก่อนใช้งานจริง")
-            DemoProgress("กำลังดูดไฟล์")
-            Log("ดูดไฟล์ (เดโม่) เสร็จ — ยังไม่ได้อ่านกล่องจริง")
-            SetProgress("พร้อม", 0)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Try
+                Log(vbCrLf & "[อ่าน flash] ลำดับ UDS มาตรฐาน (addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & ")")
+                If Uds(New Byte() {&H10, &H3}, 1500) Is Nothing Then Log("  เข้า extended session (10 03) ไม่ได้") : SetProgress("พร้อม", 0) : Return
+                If Not SecurityAccess() Then Log("  Security access ไม่ผ่าน — กล่องล็อก ต้องใส่สูตร seed/key จริงใน Seed2Key") : SetProgress("พร้อม", 0) : Return
+                Dim req As New List(Of Byte)() : req.Add(&H35) : req.Add(&H0) : req.Add(&H44) : req.AddRange(Addr4(flashAddr)) : req.AddRange(Addr4(flashSize))
+                If Uds(req.ToArray(), 2000) Is Nothing Then Log("  RequestUpload (35) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                Dim buf As New List(Of Byte)() : Dim bsc As Byte = 1 : Dim total = CInt(flashSize)
+                While buf.Count < total
+                    Dim r = Uds(New Byte() {&H36, bsc}, 2000)
+                    If r Is Nothing OrElse r.Length < 2 OrElse r(0) <> &H76 Then Log("  TransferData หยุดที่ " & buf.Count & " bytes") : Exit While
+                    For i = 2 To r.Length - 1 : buf.Add(r(i)) : Next
+                    bsc = CByte((CInt(bsc) + 1) And &HFF) : If bsc = 0 Then bsc = 1
+                    SetProgress("กำลังดูดไฟล์", CInt(buf.Count * 100L \ total))
+                End While
+                Uds(New Byte() {&H37}, 1500)   ' TransferExit
+                SetProgress("ดูดไฟล์เสร็จ", 100)
+                Dim d As New SaveFileDialog() : d.Filter = "ECU bin (*.bin)|*.bin" : d.FileName = "read.bin"
+                If d.ShowDialog() = DialogResult.OK Then File.WriteAllBytes(d.FileName, buf.ToArray()) : Log("  บันทึก " & buf.Count & " bytes -> " & d.FileName)
+            Catch ex As Exception
+                Log("  ผิดพลาด: " & ex.Message)
+            Finally
+                SetProgress("พร้อม", 0)
+            End Try
         End Sub
+
+        ' ----- เขียน flash (RequestDownload 34 -> TransferData 36 loop) -----
         Private Sub OnWriteFlash(s As Object, e As EventArgs)
-            Log(vbCrLf & "[เขียน flash] (เดโม่สถานะ) — ต้องใส่โปรโตคอลเขียน + checksum ของรุ่นนั้นก่อนใช้งานจริง")
-            DemoProgress("กำลังอัดไฟล์")
-            Log("อัดไฟล์ (เดโม่) เสร็จ — ยังไม่ได้เขียนกล่องจริง")
-            SetProgress("พร้อม", 0)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Dim od As New OpenFileDialog() : od.Filter = "ECU bin (*.bin)|*.bin;*.*"
+            If od.ShowDialog() <> DialogResult.OK Then Return
+            Dim data = File.ReadAllBytes(od.FileName)
+            If MessageBox.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตรผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
+            Try
+                Log(vbCrLf & "[เขียน flash] ลำดับ UDS มาตรฐาน (" & data.Length.ToString("N0") & " bytes)")
+                If Uds(New Byte() {&H10, &H2}, 1500) Is Nothing Then Log("  เข้า programming session (10 02) ไม่ได้") : SetProgress("พร้อม", 0) : Return
+                If Not SecurityAccess() Then Log("  Security access ไม่ผ่าน — หยุด (กันเขียนผิด)") : SetProgress("พร้อม", 0) : Return
+                ' หมายเหตุ: บางกล่องต้อง erase ก่อนด้วย RoutineControl (31) — ขึ้นกับรุ่น
+                Dim req As New List(Of Byte)() : req.Add(&H34) : req.Add(&H0) : req.Add(&H44) : req.AddRange(Addr4(flashAddr)) : req.AddRange(Addr4(CUInt(data.Length)))
+                If Uds(req.ToArray(), 2000) Is Nothing Then Log("  RequestDownload (34) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                Dim bsc As Byte = 1 : Dim off = 0
+                While off < data.Length
+                    Dim n = Math.Min(UDS_BLK, data.Length - off)
+                    Dim msg As New List(Of Byte)() : msg.Add(&H36) : msg.Add(bsc)
+                    For i = 0 To n - 1 : msg.Add(data(off + i)) : Next
+                    Dim r = Uds(msg.ToArray(), 2000)
+                    If r Is Nothing OrElse r(0) <> &H76 Then Log("  เขียนหยุดที่ " & off & " bytes") : Exit While
+                    off += n : bsc = CByte((CInt(bsc) + 1) And &HFF) : If bsc = 0 Then bsc = 1
+                    SetProgress("กำลังอัดไฟล์", CInt(off * 100L \ data.Length))
+                End While
+                Uds(New Byte() {&H37}, 1500)   ' TransferExit
+                ' หมายเหตุ: ปิดท้ายด้วย RoutineControl (31) ตรวจ checksum/verify — ขึ้นกับรุ่น
+                SetProgress("อัดไฟล์เสร็จ", 100)
+                Log("  เขียนเสร็จ " & off & " bytes")
+            Catch ex As Exception
+                Log("  ผิดพลาด: " & ex.Message)
+            Finally
+                SetProgress("พร้อม", 0)
+            End Try
         End Sub
 
         ' ----- ไฟล์ -----
