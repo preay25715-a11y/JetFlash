@@ -1,0 +1,61 @@
+name: Build and Release Jet Flash
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout (tag)
+        uses: actions/checkout@v4
+
+      - name: Set version from tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          $ver = $tag.TrimStart('v')
+          "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Inject version and license secret
+        shell: pwsh
+        run: |
+          $f = "JetFlash.vb"
+          $c = Get-Content $f -Raw
+          $c = $c.Replace("__VERSION__", "${{ env.VER }}")
+          $c = $c.Replace("__SECRET__", "${{ secrets.LICENSE_SECRET }}")
+          Set-Content -Path $f -Value $c -NoNewline
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build (Release)
+        run: msbuild JetFlash.vbproj /p:Configuration=Release /p:Platform=AnyCPU
+
+      - name: Upload JetFlash.exe to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "bin/Release/JetFlash.exe" --clobber
+
+      - name: Update version.json on main
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          $ver = "${{ env.VER }}"
+          $repo = "${{ github.repository }}"
+          git fetch origin main
+          git checkout -B main origin/main
+          $json = '{"version":"' + $ver + '","url":"https://github.com/' + $repo + '/releases","exe":"https://github.com/' + $repo + '/releases/download/' + $tag + '/JetFlash.exe"}'
+          Set-Content -Path "version.json" -Value $json -NoNewline
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add version.json
+          git commit -m "Update version.json to $ver [skip ci]"
+          git push origin main

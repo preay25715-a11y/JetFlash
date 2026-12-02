@@ -7,21 +7,28 @@
 - อ่านโวลต์แบตจากกล่องจริง (J2534 READ_VBATT)
 - อ่าน DTC / ลบ DTC (K-line KWP2000 + CAN ISO15765), ข้อมูล ECU
 - เปิด/บันทึกไฟล์ .bin, checksum, อ่านรหัสกล่อง
-- ระบบ License ผูกเครื่อง, เมนูแอดมิน (ตั้ง LINE/เบอร์ร้าน)
-- ตรวจอัปเดตในตัว (อ่าน `version.json` จาก repo นี้)
+- หลอดแสดง % ตอนดูด/อัด, UI สเกลตามขนาดจอ
+- ระบบ License ผูกเครื่อง (HMAC), เมนูแอดมิน + ตัวออก License ในแอป
+- ตรวจอัปเดต + auto-update (โหลด+ติดตั้งทับในโปรแกรม)
 
-## ระบบอัปเดต
-โปรแกรมจะอ่านไฟล์ `version.json` ใน repo นี้เพื่อเช็คเวอร์ชันล่าสุด
+## ปล่อยเวอร์ชันใหม่ (อัตโนมัติด้วย GitHub Actions)
+1. แก้โค้ด `JetFlash.vb` ในเครื่อง → commit + push ขึ้น repo (branch main)
+2. GitHub → Releases → **Draft a new release**
+3. ตั้ง tag เช่น `v1.3.2` → เขียน release note → **Publish**
+4. GitHub Actions จะ build `JetFlash.exe` ให้อัตโนมัติ, แนบขึ้น release, และอัปเดต `version.json`
+5. ลูกค้าเปิดโปรแกรม → เด้งเตือน → โหลดติดตั้งทับเอง
 
-`version.json`:
-```json
-{"version":"1.2.0","url":"https://github.com/preay25715-a11y/JetFlash/releases"}
-```
+> เลขเวอร์ชันในโปรแกรมดึงจาก tag อัตโนมัติ (ไม่ต้องแก้ `VERSION` ในโค้ด)
 
-### วิธีออกเวอร์ชันใหม่
-1. แก้โค้ด Jet Flash แล้วบัมป์ค่า `VERSION` ในโค้ด
-2. Build Release แล้วอัป `JetFlash.exe` ขึ้นหน้า Releases
-3. อัปเดตเลข `version` ใน `version.json` ให้ตรงกัน
-4. ลูกค้าเปิดโปรแกรมจะเด้งเตือนอัปเดตอัตโนมัติ
+## ตั้งค่าครั้งเดียว (จำเป็น)
+เพิ่ม repository secret ชื่อ **`LICENSE_SECRET`** ที่
+Settings → Secrets and variables → Actions → New repository secret
+ค่าต้องตรงกับ `const SECRET` ในไฟล์ `JetFlash_License.html` (ตัวออก License ฝั่งร้าน)
 
-> หมายเหตุ: ตัว Publisher (ออก version.json) ใช้ GitHub token — เก็บไว้ที่ร้านเท่านั้น ห้ามแจกลูกค้า
+ซอร์สในนี้เก็บ SECRET เป็น `__SECRET__` (placeholder) — กุญแจจริงอยู่ใน Actions secret เท่านั้น
+
+## ไฟล์
+- `JetFlash.vb` — ซอร์สโปรแกรม
+- `JetFlash.vbproj` — ไฟล์โปรเจกต์ (ใช้ build)
+- `.github/workflows/release.yml` — build + release อัตโนมัติ
+- `version.json` — เวอร์ชันล่าสุด (โปรแกรมอ่านเพื่อตรวจอัปเดต, Actions อัปเดตให้เอง)

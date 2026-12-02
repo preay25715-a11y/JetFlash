@@ -1,0 +1,1331 @@
+' ============================================================================
+'  Jet Flash  V1.1.0   (By เปรียว จูนเนอร์)
+'  Honda/Isuzu/Toyota/Nissan ECU tool over J2534 Pass-Thru
+'
+'  ทำงานได้จริง:
+'    - เมนูยี่ห้อ -> โมดูล (TreeView) เลือกแล้วตั้งโปรโตคอล/ชิปอัตโนมัติ
+'    - อ่านโวลต์แบตจากกล่องจริง (J2534 READ_VBATT)
+'    - เชื่อมต่อ K-line (KWP2000) และ CAN (ISO15765)
+'    - อ่าน DTC / ลบ DTC (K-line + CAN), ข้อมูล ECU
+'    - เปิด/บันทึกไฟล์ .bin, checksum, อ่านรหัสกล่อง/หา Ori
+'  วางโครงไว้ (ต้องมีโปรโตคอลกล่องก่อน):
+'    - อ่าน flash / เขียน flash
+'
+'  สร้าง .exe: โปรเจกต์ VB (.NET Framework) -> ลบ Form1 -> ใส่ไฟล์นี้
+'    -> ปิด Enable application framework, Startup object = MainForm -> F5
+' ============================================================================
+Imports System
+Imports System.IO
+Imports System.Text
+Imports System.Runtime.InteropServices
+Imports System.Security.Cryptography
+Imports System.Collections.Generic
+Imports System.Text.RegularExpressions
+Imports Microsoft.Win32
+Imports System.Drawing
+Imports System.Windows.Forms
+
+Namespace Jet
+
+    Public Module AppInfo
+        Public Const VERSION As String = "__VERSION__"
+        Public Const APP_NAME As String = "Jet Flash"
+        Public Const SHOP As String = "By เปรียว จูนเนอร์"
+    End Module
+
+    Public Module LogoRes
+        Private cached As System.Drawing.Image
+        Public Const B64 As String = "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"
+        Public Function Img() As System.Drawing.Image
+            If cached Is Nothing Then
+                Try
+                    Dim bytes = System.Convert.FromBase64String(B64)
+                    cached = System.Drawing.Image.FromStream(New System.IO.MemoryStream(bytes))
+                Catch
+                    cached = Nothing
+                End Try
+            End If
+            Return cached
+        End Function
+        Private cachedIco As System.Drawing.Icon
+        Public Function AppIcon() As System.Drawing.Icon
+            If cachedIco Is Nothing Then
+                Dim im = Img()
+                If im IsNot Nothing Then
+                    Try
+                        Using bmp As New System.Drawing.Bitmap(im, 64, 64)
+                            cachedIco = System.Drawing.Icon.FromHandle(bmp.GetHicon())
+                        End Using
+                    Catch
+                        cachedIco = Nothing
+                    End Try
+                End If
+            End If
+            Return cachedIco
+        End Function
+    End Module
+
+    ' ===================== ระบบตรวจอัปเดต =====================
+    Public Module Updater
+        ' เปลี่ยนเป็น repo ของร้าน: ไฟล์ version.json บน GitHub (raw)
+        '   ตัวอย่างเนื้อไฟล์: {"version":"1.2.0","url":"https://github.com/.../releases"}
+        Public Const UPDATE_URL As String = "https://raw.githubusercontent.com/preay25715-a11y/JetFlash/main/version.json"
+        Public Const DEFAULT_DL As String = "https://github.com/preay25715-a11y/JetFlash/releases"
+
+        Public Sub Check(owner As Form, silent As Boolean)
+            Try
+                System.Net.ServicePointManager.SecurityProtocol = CType(3072, System.Net.SecurityProtocolType) ' TLS1.2
+                Dim req = CType(System.Net.WebRequest.Create(UPDATE_URL & "?t=" & Environment.TickCount), System.Net.HttpWebRequest)
+                req.UserAgent = "JetFlash" : req.Timeout = 5000
+                Dim txt As String
+                Using resp = req.GetResponse()
+                    Using sr As New IO.StreamReader(resp.GetResponseStream())
+                        txt = sr.ReadToEnd()
+                    End Using
+                End Using
+                Dim mv = Regex.Match(txt, """version""\s*:\s*""([^""]+)""")
+                Dim mu = Regex.Match(txt, """url""\s*:\s*""([^""]+)""")
+                Dim mex = Regex.Match(txt, """exe""\s*:\s*""([^""]+)""")
+                If Not mv.Success Then
+                    If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ (อ่านเวอร์ชันไม่ได้)")
+                    Return
+                End If
+                Dim latest = mv.Groups(1).Value.Trim()
+                Dim dl = If(mu.Success, mu.Groups(1).Value.Trim(), DEFAULT_DL)
+                Dim exeUrl = If(mex.Success, mex.Groups(1).Value.Trim(), "")
+                If IsNewer(latest, AppInfo.VERSION) Then
+                    If exeUrl <> "" Then
+                        If MessageBox.Show("มีเวอร์ชันใหม่ V" & latest & "  (ปัจจุบัน V" & AppInfo.VERSION & ")" & vbCrLf & "ดาวน์โหลดและติดตั้งทับอัตโนมัติเลยไหม?" & vbCrLf & "(โปรแกรมจะปิดแล้วเปิดใหม่เอง)", "Jet Flash Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) = DialogResult.Yes Then
+                            DoUpdate(exeUrl)
+                        End If
+                    Else
+                        If MessageBox.Show("มีเวอร์ชันใหม่ V" & latest & "  (ปัจจุบัน V" & AppInfo.VERSION & ")" & vbCrLf & "เปิดหน้าดาวน์โหลดเลยไหม?", "Jet Flash Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) = DialogResult.Yes Then
+                            Try : System.Diagnostics.Process.Start(dl) : Catch : End Try
+                        End If
+                    End If
+                Else
+                    If Not silent Then MessageBox.Show("ใช้เวอร์ชันล่าสุดอยู่แล้ว (V" & AppInfo.VERSION & ")")
+                End If
+            Catch ex As Exception
+                If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ: " & ex.Message)
+            End Try
+        End Sub
+
+        ' ดาวน์โหลด exe ใหม่ -> เขียน batch สลับไฟล์ทับตัวเก่า -> เปิดใหม่
+        Private Sub DoUpdate(exeUrl As String)
+            Try
+                Dim cur = Application.ExecutablePath
+                Dim dir = Path.GetDirectoryName(cur)
+                Dim exeName = Path.GetFileName(cur)
+                Dim newExe = Path.Combine(dir, "JetFlash_new.exe")
+                If File.Exists(newExe) Then File.Delete(newExe)
+
+                System.Net.ServicePointManager.SecurityProtocol = CType(3072, System.Net.SecurityProtocolType)
+                Using wc As New System.Net.WebClient()
+                    wc.Headers.Add("User-Agent", "JetFlash")
+                    wc.DownloadFile(exeUrl, newExe)
+                End Using
+                If (New IO.FileInfo(newExe)).Length < 1000 Then
+                    MessageBox.Show("ดาวน์โหลดไฟล์อัปเดตไม่สมบูรณ์ (ยังไม่มีไฟล์ในหน้า Releases?)")
+                    Return
+                End If
+
+                Dim bat = Path.Combine(dir, "jf_update.bat")
+                Dim sb As New StringBuilder()
+                sb.AppendLine("@echo off")
+                sb.AppendLine("cd /d """ & dir & """")
+                sb.AppendLine(":wait")
+                sb.AppendLine("tasklist /fi ""imagename eq " & exeName & """ | find /i """ & exeName & """ >nul")
+                sb.AppendLine("if %errorlevel%==0 ( timeout /t 1 /nobreak >nul & goto wait )")
+                sb.AppendLine("move /y ""JetFlash_new.exe"" """ & exeName & """ >nul")
+                sb.AppendLine("start """" """ & exeName & """")
+                sb.AppendLine("del ""%~f0""")
+                File.WriteAllText(bat, sb.ToString())
+
+                Dim psi As New System.Diagnostics.ProcessStartInfo(bat)
+                psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                psi.CreateNoWindow = True
+                System.Diagnostics.Process.Start(psi)
+                Application.Exit()
+            Catch ex As Exception
+                MessageBox.Show("อัปเดตไม่สำเร็จ: " & ex.Message)
+            End Try
+        End Sub
+
+        Public Function IsNewer(a As String, b As String) As Boolean
+            Dim pa = a.Split("."c) : Dim pb = b.Split("."c)
+            Dim n = Math.Max(pa.Length, pb.Length)
+            For i = 0 To n - 1
+                Dim va = If(i < pa.Length, NumOf(pa(i)), 0)
+                Dim vb = If(i < pb.Length, NumOf(pb(i)), 0)
+                If va <> vb Then Return va > vb
+            Next
+            Return False
+        End Function
+        Private Function NumOf(s As String) As Integer
+            Dim sb As New StringBuilder()
+            For Each c In s : If Char.IsDigit(c) Then sb.Append(c)
+            Next
+            Dim r As Integer : Integer.TryParse(sb.ToString(), r) : Return r
+        End Function
+    End Module
+
+    ' ค่าตั้งของโมดูล (ผูกกับ node ใน TreeView)
+    Public Class ModuleCfg
+        Public Label As String
+        Public Protocol As UInteger
+        Public Baud As UInteger
+        Public Chip As String
+        Public Sub New(l As String, p As UInteger, b As UInteger, c As String)
+            Label = l : Protocol = p : Baud = b : Chip = c
+        End Sub
+    End Class
+
+    <StructLayout(LayoutKind.Sequential)>
+    Public Structure PASSTHRU_MSG
+        Public ProtocolID As UInteger
+        Public RxStatus As UInteger
+        Public TxFlags As UInteger
+        Public Timestamp As UInteger
+        Public DataSize As UInteger
+        Public ExtraDataIndex As UInteger
+        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=4128)>
+        Public Data As Byte()
+    End Structure
+
+    Public Module Native
+        <DllImport("kernel32.dll", CharSet:=CharSet.Ansi, SetLastError:=True)>
+        Public Function LoadLibrary(path As String) As IntPtr
+        End Function
+        <DllImport("kernel32.dll", CharSet:=CharSet.Ansi, SetLastError:=True)>
+        Public Function GetProcAddress(hModule As IntPtr, name As String) As IntPtr
+        End Function
+        <DllImport("kernel32.dll", SetLastError:=True)>
+        Public Function FreeLibrary(hModule As IntPtr) As Boolean
+        End Function
+    End Module
+
+    Public Delegate Function dPassThruOpen(ByVal name As IntPtr, ByRef deviceID As UInteger) As Integer
+    Public Delegate Function dPassThruClose(ByVal deviceID As UInteger) As Integer
+    Public Delegate Function dPassThruConnect(ByVal deviceID As UInteger, ByVal protocolID As UInteger, ByVal flags As UInteger, ByVal baud As UInteger, ByRef channelID As UInteger) As Integer
+    Public Delegate Function dPassThruDisconnect(ByVal channelID As UInteger) As Integer
+    Public Delegate Function dPassThruReadMsgs(ByVal channelID As UInteger, ByVal pMsg As IntPtr, ByRef numMsgs As UInteger, ByVal timeout As UInteger) As Integer
+    Public Delegate Function dPassThruWriteMsgs(ByVal channelID As UInteger, ByVal pMsg As IntPtr, ByRef numMsgs As UInteger, ByVal timeout As UInteger) As Integer
+    Public Delegate Function dPassThruStartMsgFilter(ByVal channelID As UInteger, ByVal filterType As UInteger, ByVal pMask As IntPtr, ByVal pPattern As IntPtr, ByVal pFlow As IntPtr, ByRef filterID As UInteger) As Integer
+    Public Delegate Function dPassThruIoctl(ByVal channelID As UInteger, ByVal ioctlID As UInteger, ByVal pInput As IntPtr, ByVal pOutput As IntPtr) As Integer
+    Public Delegate Function dPassThruGetLastError(ByVal sb As StringBuilder) As Integer
+
+    Public Class J2534Device
+        Public Const ISO14230 As UInteger = 3
+        Public Const ISO9141 As UInteger = 2
+        Public Const ISO15765 As UInteger = 6
+        Private Const FILTER_PASS As UInteger = 1
+        Private Const FILTER_FLOW As UInteger = 3   ' FLOW_CONTROL_FILTER
+        Private Const TX_PAD As UInteger = &H40     ' ISO15765_FRAME_PAD
+        Private Const READ_VBATT As UInteger = 3
+
+        Private hDll As IntPtr = IntPtr.Zero
+        Private devID As UInteger
+        Private chanID As UInteger
+        Private curProto As UInteger
+        Private connected As Boolean = False
+
+        Public fOpen As dPassThruOpen
+        Public fClose As dPassThruClose
+        Public fConnect As dPassThruConnect
+        Public fDisconnect As dPassThruDisconnect
+        Public fRead As dPassThruReadMsgs
+        Public fWrite As dPassThruWriteMsgs
+        Public fFilter As dPassThruStartMsgFilter
+        Public fIoctl As dPassThruIoctl
+        Public fErr As dPassThruGetLastError
+
+        Public ReadOnly Property IsConnected As Boolean
+            Get
+                Return connected
+            End Get
+        End Property
+
+        Public Shared Function ListInstalled() As List(Of KeyValuePair(Of String, String))
+            Dim res As New List(Of KeyValuePair(Of String, String))()
+            Dim roots() As String = {"SOFTWARE\PassThruSupport.04.04", "SOFTWARE\WOW6432Node\PassThruSupport.04.04"}
+            For Each rp In roots
+                Try
+                    Using k = Registry.LocalMachine.OpenSubKey(rp)
+                        If k Is Nothing Then Continue For
+                        For Each sub1 In k.GetSubKeyNames()
+                            Using d = k.OpenSubKey(sub1)
+                                Dim nm = Convert.ToString(d.GetValue("Name", sub1))
+                                Dim fn = Convert.ToString(d.GetValue("FunctionLibrary", ""))
+                                If fn <> "" AndAlso Not res.Exists(Function(x) x.Value = fn) Then
+                                    res.Add(New KeyValuePair(Of String, String)(nm, fn))
+                                End If
+                            End Using
+                        Next
+                    End Using
+                Catch
+                End Try
+            Next
+            Return res
+        End Function
+
+        Private Function Bind(Of T)(name As String) As T
+            Dim p = Native.GetProcAddress(hDll, name)
+            If p = IntPtr.Zero Then Throw New Exception("J2534 DLL ไม่มีฟังก์ชัน " & name)
+            Return CType(CObj(Marshal.GetDelegateForFunctionPointer(p, GetType(T))), T)
+        End Function
+
+        Public Sub LoadDll(path As String)
+            hDll = Native.LoadLibrary(path)
+            If hDll = IntPtr.Zero Then Throw New Exception("โหลด DLL ไม่ได้: " & path)
+            fOpen = Bind(Of dPassThruOpen)("PassThruOpen")
+            fClose = Bind(Of dPassThruClose)("PassThruClose")
+            fConnect = Bind(Of dPassThruConnect)("PassThruConnect")
+            fDisconnect = Bind(Of dPassThruDisconnect)("PassThruDisconnect")
+            fRead = Bind(Of dPassThruReadMsgs)("PassThruReadMsgs")
+            fWrite = Bind(Of dPassThruWriteMsgs)("PassThruWriteMsgs")
+            fFilter = Bind(Of dPassThruStartMsgFilter)("PassThruStartMsgFilter")
+            fIoctl = Bind(Of dPassThruIoctl)("PassThruIoctl")
+            Try : fErr = Bind(Of dPassThruGetLastError)("PassThruGetLastError") : Catch : End Try
+        End Sub
+
+        Public Function LastError() As String
+            If fErr Is Nothing Then Return ""
+            Dim sb As New StringBuilder(256) : fErr(sb) : Return sb.ToString()
+        End Function
+
+        Private Function MakeMsg(proto As UInteger, payload As Byte(), txFlags As UInteger) As PASSTHRU_MSG
+            Dim m As New PASSTHRU_MSG()
+            m.ProtocolID = proto : m.TxFlags = txFlags
+            m.Data = New Byte(4127) {}
+            If payload IsNot Nothing Then
+                Array.Copy(payload, m.Data, payload.Length)
+                m.DataSize = CUInt(payload.Length)
+            End If
+            Return m
+        End Function
+
+        Private Function Ptr(m As PASSTHRU_MSG) As IntPtr
+            Dim p = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(PASSTHRU_MSG)))
+            Marshal.StructureToPtr(m, p, False)
+            Return p
+        End Function
+
+        Public Sub OpenConnect(protocol As UInteger, baud As UInteger)
+            curProto = protocol
+            Dim r = fOpen(IntPtr.Zero, devID)
+            If r <> 0 Then Throw New Exception("PassThruOpen ล้มเหลว (" & r & ") " & LastError())
+            r = fConnect(devID, protocol, 0, baud, chanID)
+            If r <> 0 Then Throw New Exception("PassThruConnect ล้มเหลว (" & r & ") " & LastError())
+            If protocol = ISO15765 Then SetupCanFilter() Else SetupPassFilter(protocol)
+            connected = True
+        End Sub
+
+        Private Sub SetupPassFilter(proto As UInteger)
+            Dim mask = MakeMsg(proto, New Byte() {0}, 0)
+            Dim patt = MakeMsg(proto, New Byte() {0}, 0)
+            Dim pm = Ptr(mask) : Dim pp = Ptr(patt) : Dim fid As UInteger
+            Try : fFilter(chanID, FILTER_PASS, pm, pp, IntPtr.Zero, fid)
+            Finally : Marshal.FreeHGlobal(pm) : Marshal.FreeHGlobal(pp)
+            End Try
+        End Sub
+
+        ' CAN 11-bit: ขอจาก 7E0 รับจาก 7E8 (flow control)
+        Private Sub SetupCanFilter()
+            Dim mask = MakeMsg(ISO15765, New Byte() {&HFF, &HFF, &HFF, &HFF}, 0)
+            Dim patt = MakeMsg(ISO15765, New Byte() {&H0, &H0, &H7, &HE8}, 0)
+            Dim flow = MakeMsg(ISO15765, New Byte() {&H0, &H0, &H7, &HE0}, TX_PAD)
+            Dim pm = Ptr(mask) : Dim pp = Ptr(patt) : Dim pf = Ptr(flow) : Dim fid As UInteger
+            Try : fFilter(chanID, FILTER_FLOW, pm, pp, pf, fid)
+            Finally : Marshal.FreeHGlobal(pm) : Marshal.FreeHGlobal(pp) : Marshal.FreeHGlobal(pf)
+            End Try
+        End Sub
+
+        ' ส่งคำสั่ง UDS/OBD: CAN เติม header 7E0 ให้อัตโนมัติ, K-line ส่งดิบ
+        Public Sub SendCmd(payload As Byte())
+            Dim m As PASSTHRU_MSG
+            If curProto = ISO15765 Then
+                Dim full(payload.Length + 3) As Byte
+                full(0) = 0 : full(1) = 0 : full(2) = &H7 : full(3) = &HE0
+                Array.Copy(payload, 0, full, 4, payload.Length)
+                m = MakeMsg(ISO15765, full, TX_PAD)
+            Else
+                m = MakeMsg(curProto, payload, 0)
+            End If
+            Dim p = Ptr(m) : Dim n As UInteger = 1
+            Try
+                Dim r = fWrite(chanID, p, n, 1000)
+                If r <> 0 Then Throw New Exception("WriteMsgs ล้มเหลว (" & r & ") " & LastError())
+            Finally : Marshal.FreeHGlobal(p)
+            End Try
+        End Sub
+
+        Public Function ReadResp(timeoutMs As UInteger) As Byte()
+            Dim m As New PASSTHRU_MSG() : m.Data = New Byte(4127) {}
+            Dim p = Ptr(m) : Dim n As UInteger = 1
+            Try
+                Dim r = fRead(chanID, p, n, timeoutMs)
+                If r <> 0 OrElse n = 0 Then Return Nothing
+                Dim o = CType(Marshal.PtrToStructure(p, GetType(PASSTHRU_MSG)), PASSTHRU_MSG)
+                Dim sz = CInt(o.DataSize)
+                If sz <= 0 Then Return New Byte() {}
+                ' CAN: ตัด 4 byte header ออก
+                Dim start = If(curProto = ISO15765 AndAlso sz >= 4, 4, 0)
+                Dim b(sz - start - 1) As Byte
+                Array.Copy(o.Data, start, b, 0, sz - start)
+                Return b
+            Finally : Marshal.FreeHGlobal(p)
+            End Try
+        End Function
+
+        ' อ่านโวลต์แบตจากกล่องจริง (คืนเป็นโวลต์ หรือ -1 ถ้าอ่านไม่ได้)
+        Public Function ReadVBatt() As Double
+            If Not connected OrElse fIoctl Is Nothing Then Return -1
+            Dim p = Marshal.AllocHGlobal(4)
+            Try
+                Dim r = fIoctl(devID, READ_VBATT, IntPtr.Zero, p)
+                If r <> 0 Then Return -1
+                Return Marshal.ReadInt32(p) / 1000.0
+            Catch : Return -1
+            Finally : Marshal.FreeHGlobal(p)
+            End Try
+        End Function
+
+        Public Sub CloseAll()
+            Try
+                If connected Then fDisconnect(chanID)
+            Catch
+            End Try
+            Try
+                fClose(devID)
+            Catch
+            End Try
+            Try
+                If hDll <> IntPtr.Zero Then Native.FreeLibrary(hDll)
+            Catch
+            End Try
+            connected = False
+            hDll = IntPtr.Zero
+        End Sub
+    End Class
+
+    Public Module BinTools
+        Private ReadOnly Patterns As (Pat As Regex, Label As String)() = {
+            (New Regex("[0-9]{2}[A-Z]{2}[0-9]{3}"), "Denso cal ID"),
+            (New Regex("896[0-9]{2}-[0-9A-Z]{5}"), "Toyota part no"),
+            (New Regex("[0-9]{12}"), "12-digit cal/sw"),
+            (New Regex("[0-9]{8}"), "8-digit sw")
+        }
+        Public Function Crc32(d() As Byte) As UInteger
+            Static tbl() As UInteger = Nothing
+            If tbl Is Nothing Then
+                tbl = New UInteger(255) {}
+                For i As UInteger = 0 To 255
+                    Dim c = i
+                    For k = 0 To 7
+                        c = If((c And 1UI) <> 0, &HEDB88320UI Xor (c >> 1), c >> 1)
+                    Next
+                    tbl(CInt(i)) = c
+                Next
+            End If
+            Dim crc = &HFFFFFFFFUI
+            For Each b In d : crc = tbl(CInt((crc Xor b) And &HFFUI)) Xor (crc >> 8) : Next
+            Return crc Xor &HFFFFFFFFUI
+        End Function
+        Public Function Sum16(d() As Byte) As UShort
+            Dim s As UInteger = 0
+            For Each b In d : s += b : Next
+            Return CUShort(s And &HFFFF)
+        End Function
+        Public Function Md5Hex(d() As Byte) As String
+            Using m = MD5.Create()
+                Dim b = m.ComputeHash(d) : Dim sb As New StringBuilder()
+                For Each x In b : sb.Append(x.ToString("x2")) : Next
+                Return sb.ToString()
+            End Using
+        End Function
+        Public Function ExtractIds(d() As Byte) As List(Of String)
+            Dim chars(d.Length - 1) As Char
+            For i = 0 To d.Length - 1
+                chars(i) = If(d(i) >= 32 AndAlso d(i) <= 126, ChrW(d(i)), ChrW(1))
+            Next
+            Dim text As New String(chars)
+            Dim outp As New List(Of String)() : Dim seen As New HashSet(Of String)()
+            For Each p In Patterns
+                For Each mm As Match In p.Pat.Matches(text)
+                    Dim s = mm.Value
+                    If (New HashSet(Of Char)(s)).Count <= 2 Then Continue For
+                    If seen.Add(mm.Index & "|" & s) Then outp.Add("0x" & mm.Index.ToString("X6") & "  " & s.PadRight(16) & " " & p.Label)
+                Next
+            Next
+            Return outp
+        End Function
+    End Module
+
+    Public Class SplashForm
+        Inherits Form
+        Private tmr As Timer
+        Private prog As Integer = 0
+        Public Sub New()
+            Me.FormBorderStyle = FormBorderStyle.None : Me.StartPosition = FormStartPosition.CenterScreen
+            Me.Size = New Size(520, 300) : Me.BackColor = Color.FromArgb(6, 11, 24) : Me.TopMost = True
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+            Me.DoubleBuffered = True
+            tmr = New Timer() : tmr.Interval = 40 : AddHandler tmr.Tick, AddressOf OnTick : tmr.Start()
+        End Sub
+        Private Sub OnTick(s As Object, e As EventArgs)
+            prog += 2 : Me.Invalidate()
+            If prog >= 100 Then tmr.Stop() : Me.DialogResult = DialogResult.OK : Me.Close()
+        End Sub
+        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+            Dim g = e.Graphics : g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+            Using b As New Drawing2D.LinearGradientBrush(Me.ClientRectangle, Color.FromArgb(15, 37, 80), Color.FromArgb(4, 7, 15), 90.0F)
+                g.FillRectangle(b, Me.ClientRectangle)
+            End Using
+            Dim lg = LogoRes.Img()
+            If lg IsNot Nothing Then g.DrawImage(lg, (Me.Width - 120) \ 2, 24, 120, 120)
+            Using f As New Font("Segoe UI", 26, FontStyle.Bold)
+                Dim sz = g.MeasureString("JET FLASH", f)
+                g.DrawString("JET FLASH", f, Brushes.White, (Me.Width - sz.Width) / 2, 150)
+            End Using
+            Using f As New Font("Segoe UI", 10)
+                Dim t = AppInfo.SHOP & "   ·   V" & AppInfo.VERSION
+                Dim sz = g.MeasureString(t, f)
+                g.DrawString(t, f, New SolidBrush(Color.FromArgb(143, 180, 214)), (Me.Width - sz.Width) / 2, 196)
+            End Using
+            g.FillRectangle(New SolidBrush(Color.FromArgb(20, 35, 64)), New Rectangle(110, 232, 300, 8))
+            g.FillRectangle(New SolidBrush(Color.FromArgb(45, 140, 255)), New Rectangle(110, 232, CInt(300 * prog / 100.0), 8))
+        End Sub
+    End Class
+
+    Public Module Lic
+        Public Function MachineKey() As String
+            Dim raw = Environment.MachineName.ToUpper() & "JETFLASH"
+            Using s = SHA256.Create()
+                Dim h = s.ComputeHash(Encoding.ASCII.GetBytes(raw))
+                Dim sb As New StringBuilder()
+                For i = 0 To 3 : sb.Append(h(i).ToString("X2")) : Next
+                Return sb.ToString()
+            End Using
+        End Function
+        Public Function LicFile() As String
+            Return Path.Combine(Application.StartupPath, "jetflash.lic")
+        End Function
+
+        ' ต้องตรงกับค่า SECRET ในไฟล์ออก License (JetFlash_License.html)
+        Private Const SECRET As String = "__SECRET__"
+
+        Private Function HmacHex(secret As String, msg As String) As String
+            Using h As New System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret))
+                Dim b = h.ComputeHash(Encoding.UTF8.GetBytes(msg))
+                Dim sb As New StringBuilder()
+                For Each x In b : sb.Append(x.ToString("X2")) : Next
+                Return sb.ToString()
+            End Using
+        End Function
+
+        ' ตรวจ License ว่าตรงกับเครื่องนี้และยังไม่หมดอายุ
+        Public Function Validate(license As String) As Boolean
+            Try
+                Dim lic = license.Trim().ToUpper()
+                Dim i = lic.IndexOf("-"c)
+                If i <= 0 Then Return False
+                Dim expiryCode = lic.Substring(0, i)
+                Dim sig = lic.Substring(i + 1)
+                Dim calc = HmacHex(SECRET, MachineKey() & "|" & expiryCode).Substring(0, 8)
+                If sig <> calc Then Return False
+                If expiryCode = "PERM" Then Return True
+                If expiryCode.Length <> 8 Then Return False
+                Dim y = CInt(expiryCode.Substring(0, 4))
+                Dim mo = CInt(expiryCode.Substring(4, 2))
+                Dim da = CInt(expiryCode.Substring(6, 2))
+                Return Date.Today <= New Date(y, mo, da)
+            Catch
+                Return False
+            End Try
+        End Function
+
+        ' แปลงจำนวนวันเป็นรหัสหมดอายุ (0 = ถาวร)
+        Public Function MakeExpiry(durationDays As Integer) As String
+            If durationDays <= 0 Then Return "PERM"
+            Return Date.Today.AddDays(durationDays).ToString("yyyyMMdd")
+        End Function
+
+        ' ออก License จาก Machine ID + รหัสหมดอายุ (สูตรเดียวกับ JetFlash_License.html)
+        Public Function Generate(machineId As String, expiryCode As String) As String
+            Dim mid = machineId.Trim().ToUpper()
+            Dim sig = HmacHex(SECRET, mid & "|" & expiryCode).Substring(0, 8)
+            Return expiryCode & "-" & sig
+        End Function
+
+        Public Function IsLicensed() As Boolean
+            Try
+                If Not File.Exists(LicFile()) Then Return False
+                Return Validate(File.ReadAllText(LicFile()).Trim())
+            Catch : Return False
+            End Try
+        End Function
+    End Module
+
+    ' ===================== ตัวออก License (ในแอดมิน) =====================
+    Public Class LicenseGenForm
+        Inherits Form
+        Private txtMid, txtCust, txtOut As TextBox
+        Private cboDur As ComboBox
+        Private lstHist As ListBox
+        Private ReadOnly logFile As String = Path.Combine(Application.StartupPath, "licenses.log")
+
+        Public Sub New()
+            Me.Text = "ออก License ลูกค้า — Jet Flash" : Me.Size = New Size(480, 480)
+            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            Lbl("รหัสเครื่อง / Machine ID (ลูกค้าส่งมา)", 16)
+            txtMid = Field(38)
+            Lbl("ชื่อลูกค้า / ร้าน", 76)
+            txtCust = Field(98)
+            Lbl("อายุ License", 136)
+            cboDur = New ComboBox() : cboDur.Left = 18 : cboDur.Top = 158 : cboDur.Width = 440 : cboDur.DropDownStyle = ComboBoxStyle.DropDownList
+            cboDur.Items.AddRange(New Object() {"ถาวร", "30 วัน", "90 วัน", "180 วัน", "1 ปี"}) : cboDur.SelectedIndex = 0
+            cboDur.BackColor = Color.FromArgb(18, 28, 48) : cboDur.ForeColor = Color.White : Me.Controls.Add(cboDur)
+
+            Dim bGen = Btn("ออก License", 18, 196, 200, Color.FromArgb(30, 111, 224)) : AddHandler bGen.Click, AddressOf OnGen
+            Lbl("License (ส่งให้ลูกค้า)", 236)
+            txtOut = Field(258) : txtOut.ReadOnly = True : txtOut.Font = New Font("Consolas", 11, FontStyle.Bold)
+            Dim bCopy = Btn("คัดลอก", 18, 296, 120, Color.FromArgb(53, 160, 95)) : AddHandler bCopy.Click, AddressOf OnCopy
+
+            Lbl("ประวัติที่ออกในเครื่องนี้", 334)
+            lstHist = New ListBox() : lstHist.Left = 18 : lstHist.Top = 356 : lstHist.Width = 440 : lstHist.Height = 78
+            lstHist.BackColor = Color.FromArgb(10, 16, 30) : lstHist.ForeColor = Color.FromArgb(150, 185, 220) : lstHist.BorderStyle = BorderStyle.FixedSingle : lstHist.Font = New Font("Consolas", 8)
+            Me.Controls.Add(lstHist)
+            LoadHist()
+        End Sub
+
+        Private Sub Lbl(t As String, y As Integer)
+            Dim l As New Label() : l.Text = t : l.Left = 18 : l.Top = y : l.Width = 440 : l.ForeColor = Color.FromArgb(150, 185, 220) : Me.Controls.Add(l)
+        End Sub
+        Private Function Field(y As Integer) As TextBox
+            Dim t As New TextBox() : t.Left = 18 : t.Top = y : t.Width = 440 : t.BackColor = Color.FromArgb(18, 28, 48) : t.ForeColor = Color.White : t.BorderStyle = BorderStyle.FixedSingle
+            Me.Controls.Add(t) : Return t
+        End Function
+        Private Function Btn(t As String, x As Integer, y As Integer, w As Integer, c As Color) As Button
+            Dim b As New Button() : b.Text = t : b.SetBounds(x, y, w, 30) : b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0 : b.BackColor = c : b.ForeColor = Color.White : b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            Me.Controls.Add(b) : Return b
+        End Function
+
+        Private Function DurDays() As Integer
+            Select Case cboDur.SelectedIndex
+                Case 1 : Return 30
+                Case 2 : Return 90
+                Case 3 : Return 180
+                Case 4 : Return 365
+                Case Else : Return 0
+            End Select
+        End Function
+
+        Private Sub OnGen(s As Object, e As EventArgs)
+            Dim mid = txtMid.Text.Trim().ToUpper()
+            If mid = "" Then MessageBox.Show("ใส่รหัสเครื่องก่อน") : Return
+            Dim exp = Lic.MakeExpiry(DurDays())
+            Dim licKey = Lic.Generate(mid, exp)
+            txtOut.Text = licKey
+            Dim line = Date.Now.ToString("yyyy-MM-dd") & "  " & mid & "  " & If(txtCust.Text.Trim() = "", "-", txtCust.Text.Trim()) & "  " & cboDur.Text & "  -> " & licKey
+            Try : File.AppendAllText(logFile, line & vbCrLf) : Catch : End Try
+            lstHist.Items.Insert(0, line)
+        End Sub
+        Private Sub OnCopy(s As Object, e As EventArgs)
+            If txtOut.Text <> "" Then Clipboard.SetText(txtOut.Text)
+        End Sub
+        Private Sub LoadHist()
+            Try
+                If File.Exists(logFile) Then
+                    Dim lines = File.ReadAllLines(logFile)
+                    For i = lines.Length - 1 To 0 Step -1
+                        If lines(i).Trim() <> "" Then lstHist.Items.Add(lines(i))
+                    Next
+                End If
+            Catch
+            End Try
+        End Sub
+    End Class
+
+    ' ===================== ค่าตั้งค่าร้าน (บันทึกลงไฟล์) =====================
+    Public Module Config
+        Private ReadOnly cfgPath As String = Path.Combine(Application.StartupPath, "jetflash.cfg")
+        Private data As New Dictionary(Of String, String)()
+        Public Sub Load()
+            data.Clear()
+            Try
+                If File.Exists(cfgPath) Then
+                    For Each ln In File.ReadAllLines(cfgPath)
+                        Dim i = ln.IndexOf("="c)
+                        If i > 0 Then data(ln.Substring(0, i).Trim()) = ln.Substring(i + 1)
+                    Next
+                End If
+            Catch
+            End Try
+        End Sub
+        Public Function GetVal(key As String, def As String) As String
+            Return If(data.ContainsKey(key), data(key), def)
+        End Function
+        Public Sub SetVal(key As String, val As String)
+            data(key) = val
+        End Sub
+        Public Sub Save()
+            Try
+                Dim sb As New StringBuilder()
+                For Each kv In data : sb.AppendLine(kv.Key & "=" & kv.Value) : Next
+                File.WriteAllText(cfgPath, sb.ToString())
+            Catch
+            End Try
+        End Sub
+    End Module
+
+    ' ===================== เมนูแอดมิน =====================
+    Public Class AdminForm
+        Inherits Form
+        Private txtShop, txtLine, txtPhone, txtPass As TextBox
+        Public Sub New()
+            Me.Text = "Jet Flash — เมนูแอดมิน" : Me.Size = New Size(470, 440)
+            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            Lbl("ข้อมูลร้าน (ลูกค้าเห็นในปุ่มติดต่อร้าน)", 18, 14, True)
+            txtShop = Field("ชื่อร้าน", 44, Config.GetVal("SHOP", "เปรียว จูนเนอร์"))
+            txtLine = Field("LINE ID", 84, Config.GetVal("LINE", ""))
+            txtPhone = Field("เบอร์โทร", 124, Config.GetVal("PHONE", "087-065-6088"))
+
+            Lbl("ความปลอดภัย", 18, 170, True)
+            txtPass = Field("ตั้งรหัสแอดมินใหม่ (เว้นว่าง=ไม่เปลี่ยน)", 196, "")
+            txtPass.UseSystemPasswordChar = True
+
+            Dim bSave = NiceBtn("บันทึก", 150, 238, 160, Color.FromArgb(30, 111, 224))
+            AddHandler bSave.Click, AddressOf OnSave
+
+            Lbl("เมนูเพิ่มเติม (เวอร์ชันถัดไป)", 18, 290, True)
+            Dim bLic = NiceBtn("ออกคีย์ License ลูกค้า", 18, 316, 200, Color.FromArgb(30, 111, 224))
+            AddHandler bLic.Click, AddressOf OnGenLicense
+            PlaceholderBtn("จัดการไฟล์ลูกค้า (Ori/จูน)", 240, 316)
+            PlaceholderBtn("ออกเวอร์ชันอัปเดต (version.json)", 18, 352)
+            PlaceholderBtn("รายงาน/ประวัติการทำงาน", 240, 352)
+        End Sub
+
+        Private Sub Lbl(text As String, x As Integer, y As Integer, Optional head As Boolean = False)
+            Dim l As New Label() : l.Text = text : l.Left = x : l.Top = y : l.Width = 420 : l.BackColor = Color.Transparent
+            l.ForeColor = If(head, Color.FromArgb(120, 200, 255), Color.White)
+            If head Then l.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            Me.Controls.Add(l)
+        End Sub
+        Private Function Field(label As String, y As Integer, val As String) As TextBox
+            Dim l As New Label() : l.Text = label : l.Left = 18 : l.Top = y : l.Width = 230 : l.ForeColor = Color.FromArgb(150, 185, 220) : l.BackColor = Color.Transparent : Me.Controls.Add(l)
+            Dim t As New TextBox() : t.Left = 18 : t.Top = y + 18 : t.Width = 420 : t.Text = val
+            t.BackColor = Color.FromArgb(18, 28, 48) : t.ForeColor = Color.White : t.BorderStyle = BorderStyle.FixedSingle
+            Me.Controls.Add(t) : Return t
+        End Function
+        Private Function NiceBtn(text As String, x As Integer, y As Integer, w As Integer, c As Color) As Button
+            Dim b As New Button() : b.Text = text : b.SetBounds(x, y, w, 32) : b.FlatStyle = FlatStyle.Flat
+            b.FlatAppearance.BorderSize = 0 : b.BackColor = c : b.ForeColor = Color.White : b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            Me.Controls.Add(b) : Return b
+        End Function
+        Private Sub PlaceholderBtn(text As String, x As Integer, y As Integer)
+            Dim b = NiceBtn(text, x, y, 200, Color.FromArgb(30, 42, 66))
+            b.ForeColor = Color.FromArgb(120, 140, 170) : b.Enabled = False
+        End Sub
+
+        Private Sub OnGenLicense(s As Object, e As EventArgs)
+            Using f As New LicenseGenForm() : f.ShowDialog() : End Using
+        End Sub
+
+        Private Sub OnSave(s As Object, e As EventArgs)
+            Config.SetVal("SHOP", txtShop.Text.Trim())
+            Config.SetVal("LINE", txtLine.Text.Trim())
+            Config.SetVal("PHONE", txtPhone.Text.Trim())
+            If txtPass.Text.Trim() <> "" Then Config.SetVal("ADMINPASS", txtPass.Text.Trim())
+            Config.Save()
+            MessageBox.Show("บันทึกแล้ว")
+            Me.DialogResult = DialogResult.OK : Me.Close()
+        End Sub
+    End Class
+
+    Public Class LicenseForm
+        Inherits Form
+        Private txt As TextBox
+        Public Sub New()
+            Me.Text = "Jet Flash — License" : Me.Size = New Size(440, 220)
+            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+            Dim l1 As New Label() : l1.ForeColor = Color.White : l1.Text = "เครื่องนี้ยังไม่ได้ลงทะเบียน" : l1.Left = 20 : l1.Top = 15 : l1.Width = 400 : Me.Controls.Add(l1)
+            Dim l2 As New Label() : l2.ForeColor = Color.FromArgb(143, 180, 214) : l2.Text = "Machine ID: " & Lic.MachineKey() & "   (ส่งให้ร้านเพื่อขอ License Key)" : l2.Left = 20 : l2.Top = 45 : l2.Width = 400 : Me.Controls.Add(l2)
+            Dim l3 As New Label() : l3.ForeColor = Color.White : l3.Text = "ใส่ License Key:" : l3.Left = 20 : l3.Top = 85 : l3.Width = 120 : Me.Controls.Add(l3)
+            txt = New TextBox() : txt.Left = 140 : txt.Top = 82 : txt.Width = 250 : Me.Controls.Add(txt)
+            Dim b As New Button() : b.Text = "เปิดใช้งาน" : b.Left = 140 : b.Top = 120 : b.Width = 120 : b.BackColor = Color.FromArgb(30, 111, 224) : b.ForeColor = Color.White
+            AddHandler b.Click, AddressOf OnOk : Me.Controls.Add(b)
+        End Sub
+        Private Sub OnOk(s As Object, e As EventArgs)
+            Dim key = txt.Text.Trim()
+            If Lic.Validate(key) Then
+                Try : File.WriteAllText(Lic.LicFile(), key) : Catch : End Try
+                Me.DialogResult = DialogResult.OK : Me.Close()
+            Else
+                MessageBox.Show("License Key ไม่ถูกต้อง หรือหมดอายุ")
+            End If
+        End Sub
+    End Class
+
+    ' ===================== หน้าหลัก =====================
+    Public Class MainForm
+        Inherits Form
+        Private dev As J2534Device
+        Private cboIface As ComboBox
+        Private tvMods As TreeView
+        Private lblV As Label
+        Private vtmr As Timer
+        Private utmr As Timer
+        Private ifaceList As List(Of KeyValuePair(Of String, String))
+        Private con As TextBox
+        Private lblStatus As Label
+        Private pbar As Panel
+        Private progVal As Integer = 0
+        Private progLabel As String = "พร้อม"
+        Private uiScale As Single = 1.0F
+        Private origSize As Size
+        Private ReadOnly origBounds As New Dictionary(Of Control, Rectangle)()
+        Private ReadOnly origFont As New Dictionary(Of Control, Single)()
+        Private curMod As ModuleCfg
+        Private fileBuf() As Byte
+        Private fileName As String = ""
+
+        Private Class BtnState
+            Public Text As String
+            Public Base As Color
+            Public Hover As Boolean
+        End Class
+
+        Public Sub New()
+            Me.Text = AppInfo.APP_NAME & "  V" & AppInfo.VERSION
+            Me.Size = New Size(980, 700) : Me.StartPosition = FormStartPosition.CenterScreen
+            Me.BackColor = Color.FromArgb(8, 13, 26)
+            Me.AutoScaleMode = AutoScaleMode.None
+            Me.DoubleBuffered = True : Me.ResizeRedraw = True
+            Me.MinimumSize = New Size(900, 580)
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            ' ----- ซ้าย: เมนูยี่ห้อ -> รุ่น -----
+            Dim lbM As New Label() : lbM.Text = "เลือกยี่ห้อ / รุ่นรถ" : lbM.ForeColor = Color.FromArgb(120, 200, 255) : lbM.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lbM.Left = 24 : lbM.Top = 76 : lbM.Width = 280 : lbM.BackColor = Color.Transparent : Me.Controls.Add(lbM)
+            tvMods = New TreeView()
+            tvMods.Left = 22 : tvMods.Top = 100 : tvMods.Width = 300 : tvMods.Height = 554
+            tvMods.BackColor = Color.FromArgb(14, 22, 40) : tvMods.ForeColor = Color.White
+            tvMods.BorderStyle = BorderStyle.None : tvMods.Font = New Font("Segoe UI", 9) : tvMods.ItemHeight = 22
+            tvMods.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left
+            AddHandler tvMods.AfterSelect, AddressOf OnModSelect
+            Me.Controls.Add(tvMods)
+            BuildCatalog()
+
+            ' ----- ขวาบน: interface + โวลต์ -----
+            Dim lbI As New Label() : lbI.Text = "Interface J2534" : lbI.ForeColor = Color.FromArgb(150, 185, 220) : lbI.Left = 346 : lbI.Top = 80 : lbI.Width = 120 : lbI.BackColor = Color.Transparent : Me.Controls.Add(lbI)
+            cboIface = New ComboBox() : cboIface.Left = 346 : cboIface.Top = 100 : cboIface.Width = 250 : cboIface.DropDownStyle = ComboBoxStyle.DropDownList : cboIface.FlatStyle = FlatStyle.Flat : cboIface.BackColor = Color.FromArgb(18, 28, 48) : cboIface.ForeColor = Color.White : Me.Controls.Add(cboIface)
+            NiceButton("รีเฟรช", 604, 99, 78, AddressOf OnRefresh, Color.FromArgb(44, 72, 120))
+            lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font("Segoe UI", 13, FontStyle.Bold) : lblV.Left = 770 : lblV.Top = 92 : lblV.Width = 190 : lblV.BackColor = Color.Transparent : Me.Controls.Add(lblV)
+
+            NiceButton("เชื่อมต่อ", 346, 138, 120, AddressOf OnConnect, Color.FromArgb(30, 111, 224))
+            NiceButton("ตัดการเชื่อมต่อ", 472, 138, 128, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
+            NiceButton("ข้อมูล ECU", 608, 138, 120, AddressOf OnEcuInfo, Color.FromArgb(14, 155, 214))
+
+            NiceButton("อ่าน DTC", 346, 180, 120, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
+            NiceButton("ลบ DTC", 472, 180, 120, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
+            NiceButton("อ่าน ECU", 598, 180, 130, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
+            NiceButton("เขียน ECU", 734, 180, 130, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
+
+            NiceButton("เปิดไฟล์", 346, 222, 120, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
+            NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
+            NiceButton("ข้อมูลไฟล์", 598, 222, 120, AddressOf OnFileInfo, Color.FromArgb(44, 72, 120))
+            NiceButton("ซ่อม Checksum", 724, 222, 140, AddressOf OnFixChecksum, Color.FromArgb(44, 72, 120))
+
+            con = New TextBox() : con.Multiline = True : con.ScrollBars = ScrollBars.Both : con.WordWrap = False
+            con.Font = New Font("Consolas", 9) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.None
+            con.Left = 346 : con.Top = 266 : con.Width = 606 : con.Height = 312
+            con.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
+            Me.Controls.Add(con)
+
+            dev = New J2534Device()
+            NiceButton("ตรวจอัปเดต", 770, 136, 140, AddressOf OnCheckUpdate, Color.FromArgb(44, 72, 120))
+
+            ' ----- แถบล่าง: เวอร์ชัน + ติดต่อร้าน + แอดมิน -----
+            Config.Load()
+            ' หลอดแสดงสถานะ ดูด/อัด (%)
+            pbar = New Panel() : pbar.Left = 346 : pbar.Top = 586 : pbar.Width = 606 : pbar.Height = 26
+            pbar.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
+            AddHandler pbar.Paint, AddressOf PaintProg : Me.Controls.Add(pbar)
+
+            lblStatus = New Label() : lblStatus.Left = 24 : lblStatus.Top = 624 : lblStatus.Width = 560 : lblStatus.Height = 24
+            lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font("Segoe UI", 9)
+            lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
+            Dim bContact = NiceButton("ติดต่อร้าน", 700, 620, 120, AddressOf OnContact, Color.FromArgb(30, 111, 224))
+            bContact.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+            Dim bAdmin = NiceButton("แอดมิน", 828, 620, 110, AddressOf OnAdmin, Color.FromArgb(60, 70, 100))
+            bAdmin.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+            RefreshStatus()
+
+            vtmr = New Timer() : vtmr.Interval = 2000 : AddHandler vtmr.Tick, AddressOf OnVTick : vtmr.Start()
+            utmr = New Timer() : utmr.Interval = 1500 : AddHandler utmr.Tick, AddressOf OnUpdTick : utmr.Start()
+
+            Log(AppInfo.APP_NAME & " V" & AppInfo.VERSION & " พร้อมใช้งาน")
+            Log("เลือกยี่ห้อ/รุ่นทางซ้าย แล้วกดเชื่อมต่อ")
+            Log("Honda/Nissan = K-line (DTC ใช้ได้) · ดีเซล CAN (DTC ลองได้ ต้องเทสต์กับรถ)")
+            OnRefresh(Nothing, Nothing)
+            InitScaling()
+        End Sub
+
+        ' ---------- สเกลทุกอย่างให้สมส่วนตามขนาดจอ ----------
+        Private Sub InitScaling()
+            origSize = Me.ClientSize
+            For Each c As Control In Me.Controls
+                c.Anchor = AnchorStyles.Top Or AnchorStyles.Left
+                origBounds(c) = c.Bounds
+                origFont(c) = c.Font.Size
+            Next
+            AddHandler Me.Resize, AddressOf OnResizeScale
+        End Sub
+
+        Private Sub OnResizeScale(s As Object, e As EventArgs)
+            If origSize.Width = 0 OrElse origSize.Height = 0 Then Return
+            Dim sx = Me.ClientSize.Width / CSng(origSize.Width)
+            Dim sy = Me.ClientSize.Height / CSng(origSize.Height)
+            uiScale = Math.Min(sx, sy)
+            For Each kv In origBounds
+                Dim c = kv.Key : Dim r = kv.Value
+                c.SetBounds(CInt(r.Left * sx), CInt(r.Top * sy), CInt(r.Width * sx), CInt(r.Height * sy))
+                Try
+                    c.Font = New Font(c.Font.FontFamily, Math.Max(6.0F, origFont(c) * uiScale), c.Font.Style)
+                Catch
+                End Try
+                If TypeOf c Is Button AndAlso TypeOf c.Tag Is BtnState Then
+                    c.Region = RoundRegion(c.Width, c.Height, CInt(9 * uiScale))
+                End If
+            Next
+            Me.Invalidate()
+        End Sub
+
+        ' ---------- ปุ่มสวยมีมิติ ----------
+        Private Function NiceButton(text As String, x As Integer, y As Integer, w As Integer, handler As EventHandler, baseCol As Color) As Button
+            Dim b As New Button()
+            b.SetBounds(x, y, w, 34) : b.Text = "" : b.FlatStyle = FlatStyle.Flat
+            b.FlatAppearance.BorderSize = 0 : b.BackColor = Color.FromArgb(8, 13, 26)
+            b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            b.Region = RoundRegion(w, 34, 9)
+            Dim st As New BtnState() : st.Text = text : st.Base = baseCol : st.Hover = False
+            b.Tag = st
+            AddHandler b.Paint, AddressOf PaintButton
+            AddHandler b.MouseEnter, AddressOf BtnEnter
+            AddHandler b.MouseLeave, AddressOf BtnLeave
+            AddHandler b.Click, handler
+            Me.Controls.Add(b)
+            Return b
+        End Function
+
+        Private Sub BtnEnter(s As Object, e As EventArgs)
+            Dim b = DirectCast(s, Button) : DirectCast(b.Tag, BtnState).Hover = True : b.Invalidate()
+        End Sub
+        Private Sub BtnLeave(s As Object, e As EventArgs)
+            Dim b = DirectCast(s, Button) : DirectCast(b.Tag, BtnState).Hover = False : b.Invalidate()
+        End Sub
+
+        Private Shared Function Shade(c As Color, f As Double) As Color
+            Dim r = CInt(Math.Max(0, Math.Min(255, c.R * f)))
+            Dim g = CInt(Math.Max(0, Math.Min(255, c.G * f)))
+            Dim bb = CInt(Math.Max(0, Math.Min(255, c.B * f)))
+            Return Color.FromArgb(r, g, bb)
+        End Function
+
+        Private Sub PaintButton(s As Object, e As PaintEventArgs)
+            Dim b = DirectCast(s, Button) : Dim st = DirectCast(b.Tag, BtnState)
+            Dim g = e.Graphics : g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            Dim top = Shade(st.Base, If(st.Hover, 1.35, 1.12))
+            Dim bot = Shade(st.Base, If(st.Hover, 1.05, 0.82))
+            Using br As New Drawing2D.LinearGradientBrush(b.ClientRectangle, top, bot, 90.0F)
+                g.FillRectangle(br, b.ClientRectangle)
+            End Using
+            Using pen As New Pen(Color.FromArgb(90, 255, 255, 255))
+                g.DrawLine(pen, 3, 1, b.Width - 4, 1)
+            End Using
+            Using pen As New Pen(Shade(st.Base, 0.6))
+                g.DrawLine(pen, 3, b.Height - 2, b.Width - 4, b.Height - 2)
+            End Using
+            TextRenderer.DrawText(g, st.Text, b.Font, b.ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter)
+        End Sub
+
+        Private Shared Function RoundRegion(w As Integer, h As Integer, r As Integer) As Region
+            Return New Region(RoundPath(New Rectangle(0, 0, w, h), r))
+        End Function
+        Private Shared Function RoundPath(rc As Rectangle, r As Integer) As Drawing2D.GraphicsPath
+            Dim gp As New Drawing2D.GraphicsPath()
+            gp.AddArc(rc.X, rc.Y, r, r, 180, 90)
+            gp.AddArc(rc.Right - r, rc.Y, r, r, 270, 90)
+            gp.AddArc(rc.Right - r, rc.Bottom - r, r, r, 0, 90)
+            gp.AddArc(rc.X, rc.Bottom - r, r, r, 90, 90)
+            gp.CloseFigure()
+            Return gp
+        End Function
+
+        ' ---------- พื้นหลัง + header + การ์ด ----------
+        Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
+            Dim g = e.Graphics : g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            Using b As New Drawing2D.LinearGradientBrush(Me.ClientRectangle, Color.FromArgb(12, 19, 36), Color.FromArgb(5, 9, 18), 90.0F)
+                g.FillRectangle(b, Me.ClientRectangle)
+            End Using
+            ' header (สเกลตาม uiScale)
+            Dim u = uiScale
+            Dim hh = CInt(62 * u)
+            Dim hdr As New Rectangle(0, 0, Me.ClientSize.Width, hh)
+            Using b As New Drawing2D.LinearGradientBrush(hdr, Color.FromArgb(20, 44, 92), Color.FromArgb(10, 22, 48), 90.0F)
+                g.FillRectangle(b, hdr)
+            End Using
+            Using pen As New Pen(Color.FromArgb(45, 140, 255), 2)
+                g.DrawLine(pen, 0, hh, Me.ClientSize.Width, hh)
+            End Using
+            g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+            Dim lg = LogoRes.Img()
+            If lg IsNot Nothing Then
+                g.DrawImage(lg, CInt(12 * u), CInt(6 * u), CInt(50 * u), CInt(50 * u))
+            Else
+                Using lb As New Drawing2D.LinearGradientBrush(New Rectangle(CInt(20 * u), CInt(16 * u), CInt(30 * u), CInt(30 * u)), Color.FromArgb(80, 180, 255), Color.FromArgb(30, 90, 200), 45.0F)
+                    g.FillEllipse(lb, CInt(20 * u), CInt(16 * u), CInt(30 * u), CInt(30 * u))
+                End Using
+            End If
+            Using f As New Font("Segoe UI", 17 * u, FontStyle.Bold)
+                g.DrawString("JET FLASH", f, Brushes.White, 70 * u, 10 * u)
+            End Using
+            Using f As New Font("Segoe UI", 9 * u)
+                g.DrawString("V" & AppInfo.VERSION & "   " & AppInfo.SHOP, f, New SolidBrush(Color.FromArgb(150, 185, 220)), 72 * u, 38 * u)
+            End Using
+            ' cards behind tree + console
+            DrawCard(g, tvMods)
+            DrawCard(g, con)
+        End Sub
+
+        Private Sub DrawCard(g As Graphics, ctrl As Control)
+            If ctrl Is Nothing Then Return
+            Dim r = ctrl.Bounds : r.Inflate(9, 9)
+            Using sh As New SolidBrush(Color.FromArgb(55, 0, 0, 0))
+                Using p = RoundPath(New Rectangle(r.X + 3, r.Y + 5, r.Width, r.Height), 12) : g.FillPath(sh, p) : End Using
+            End Using
+            Using b As New SolidBrush(Color.FromArgb(14, 22, 40))
+                Using p = RoundPath(r, 12) : g.FillPath(b, p) : End Using
+            End Using
+            Using pen As New Pen(Color.FromArgb(48, 84, 148))
+                Using p = RoundPath(r, 12) : g.DrawPath(pen, p) : End Using
+            End Using
+            Using pen As New Pen(Color.FromArgb(45, 140, 255), 2)
+                g.DrawLine(pen, r.X + 12, r.Y + 1, r.X + r.Width - 12, r.Y + 1)
+            End Using
+        End Sub
+
+        Private Sub Log(s As String)
+            con.AppendText(s & vbCrLf) : con.SelectionStart = con.TextLength : con.ScrollToCaret()
+        End Sub
+
+        ' เมนูยี่ห้อ -> โมดูล (อิงรูป ASJ)
+        Private Sub AddMod(parent As TreeNode, label As String, proto As UInteger, baud As UInteger, chip As String)
+            Dim n As New TreeNode(label)
+            n.Tag = New ModuleCfg(label, proto, baud, chip)
+            parent.Nodes.Add(n)
+        End Sub
+
+        Private Sub BuildCatalog()
+            Dim CAN As UInteger = J2534Device.ISO15765
+            Dim KL As UInteger = J2534Device.ISO14230
+
+            Dim isuzu = tvMods.Nodes.Add("ISUZU")
+            Dim iP = isuzu.Nodes.Add("กระบะ / PPV")
+            AddMod(iP, "D-Max 1.9 RZ4E 2019+ (Transtron CAN)", CAN, 500000, "RZ4E 2048K")
+            AddMod(iP, "D-Max 3.0 4JJ3 2020+ (Denso CAN)", CAN, 500000, "4JJ3")
+            AddMod(iP, "D-Max 2.5/3.0 4JK1/4JJ1 2012-19 (CAN)", CAN, 500000, "4JK1/4JJ1")
+            AddMod(iP, "D-Max/Colorado 2005-07 (Delphi MPC562 K-Line)", KL, 10400, "MPC562")
+            AddMod(iP, "MU-X 1.9/3.0 (Transtron CAN)", CAN, 500000, "Transtron")
+
+            Dim toyota = tvMods.Nodes.Add("TOYOTA")
+            Dim tP = toyota.Nodes.Add("กระบะ / PPV")
+            AddMod(tP, "Hilux Revo 2.4/2.8 GD 2015+ (Denso CAN)", CAN, 500000, "2GD/1GD")
+            AddMod(tP, "Fortuner 2.4/2.8 (Denso CAN)", CAN, 500000, "1GD")
+            AddMod(tP, "Hilux Vigo 2.5/3.0 KD 2004-15 (Denso)", CAN, 500000, "2KD/1KD")
+            Dim tS = toyota.Nodes.Add("เก๋ง / อีโคคาร์")
+            AddMod(tS, "Vios / Yaris / Yaris Ativ (Denso CAN)", CAN, 500000, "petrol")
+            AddMod(tS, "Corolla Altis / Camry (Denso CAN)", CAN, 500000, "petrol")
+            AddMod(tS, "Vios/Yaris 2007-13 (K-Line)", KL, 10400, "petrol")
+
+            Dim honda = tvMods.Nodes.Add("HONDA")
+            Dim hS = honda.Nodes.Add("เก๋ง / อีโคคาร์")
+            AddMod(hS, "City / Jazz 2014+ (Keihin CAN)", CAN, 500000, "Keihin")
+            AddMod(hS, "Civic / Accord 2012+ (Keihin CAN)", CAN, 500000, "Keihin")
+            AddMod(hS, "City/Jazz/Civic 2004-11 (K-Line)", KL, 10400, "Keihin KL")
+            Dim hP = honda.Nodes.Add("SUV / กระบะ")
+            AddMod(hP, "CR-V / HR-V (Keihin CAN)", CAN, 500000, "Keihin")
+
+            Dim nissan = tvMods.Nodes.Add("NISSAN")
+            Dim nP = nissan.Nodes.Add("กระบะ / PPV")
+            AddMod(nP, "Navara 2.3/2.5 YS23/YD25 (CAN)", CAN, 500000, "Hitachi")
+            AddMod(nP, "Terra (CAN)", CAN, 500000, "Hitachi")
+            Dim nS = nissan.Nodes.Add("เก๋ง / อีโคคาร์")
+            AddMod(nS, "Almera / Note (CAN)", CAN, 500000, "Hitachi")
+            AddMod(nS, "Sylphy / Teana (CAN)", CAN, 500000, "Hitachi")
+            AddMod(nS, "Tiida/March 2006-12 (K-Line)", KL, 10400, "Hitachi KL")
+
+            Dim mit = tvMods.Nodes.Add("MITSUBISHI")
+            Dim mP = mit.Nodes.Add("กระบะ / PPV")
+            AddMod(mP, "Triton 2.4 4N15 2015+ (Denso CAN)", CAN, 500000, "4N15")
+            AddMod(mP, "Pajero Sport 2.4 (Denso CAN)", CAN, 500000, "4N15")
+            AddMod(mP, "Triton 2.5 4D56 2005-14 (CAN)", CAN, 500000, "4D56")
+            Dim mS = mit.Nodes.Add("เก๋ง / อีโคคาร์")
+            AddMod(mS, "Attrage / Mirage (CAN)", CAN, 500000, "petrol")
+
+            Dim ford = tvMods.Nodes.Add("FORD")
+            Dim fP = ford.Nodes.Add("กระบะ / PPV")
+            AddMod(fP, "Ranger 2.0 Bi-Turbo 2018+ (CAN)", CAN, 500000, "EcoBlue")
+            AddMod(fP, "Ranger 2.2/3.2 2012-18 (CAN)", CAN, 500000, "Duratorq")
+            AddMod(fP, "Everest (CAN)", CAN, 500000, "Duratorq")
+
+            Dim mazda = tvMods.Nodes.Add("MAZDA")
+            Dim zP = mazda.Nodes.Add("กระบะ")
+            AddMod(zP, "BT-50 2.2/3.0 (CAN)", CAN, 500000, "Denso")
+            Dim zS = mazda.Nodes.Add("เก๋ง / อีโคคาร์")
+            AddMod(zS, "Mazda2 / Mazda3 SkyActiv (CAN)", CAN, 500000, "SkyActiv")
+
+            Dim chev = tvMods.Nodes.Add("CHEVROLET")
+            Dim cP = chev.Nodes.Add("กระบะ / PPV")
+            AddMod(cP, "Colorado 2.5/2.8 Duramax 2012+ (CAN)", CAN, 500000, "Delphi MT80")
+            AddMod(cP, "Trailblazer (CAN)", CAN, 500000, "Delphi MT80")
+
+            tvMods.ExpandAll()
+        End Sub
+
+        Private Sub OnModSelect(s As Object, e As TreeViewEventArgs)
+            If e.Node IsNot Nothing AndAlso TypeOf e.Node.Tag Is ModuleCfg Then
+                curMod = CType(e.Node.Tag, ModuleCfg)
+                Dim pn = If(curMod.Protocol = J2534Device.ISO15765, "CAN 500k", "K-Line 10400")
+                Log("เลือกโมดูล: " & curMod.Label & "  [" & pn & " · " & curMod.Chip & "]")
+            End If
+        End Sub
+
+        ' ----- interface / โวลต์ -----
+        Private Sub OnRefresh(s As Object, e As EventArgs)
+            ifaceList = J2534Device.ListInstalled()
+            cboIface.Items.Clear()
+            For Each kv In ifaceList : cboIface.Items.Add(kv.Key) : Next
+            If cboIface.Items.Count > 0 Then cboIface.SelectedIndex = 0 : Log("พบ interface J2534 " & ifaceList.Count & " ตัว") Else Log("ไม่พบ interface J2534 (ติดตั้งไดรเวอร์ก่อน)")
+        End Sub
+
+        Private Sub OnUpdTick(s As Object, e As EventArgs)
+            utmr.Stop()
+            Updater.Check(Me, True)   ' ตรวจเงียบๆ ตอนเปิดโปรแกรม
+        End Sub
+
+        Private Sub OnCheckUpdate(s As Object, e As EventArgs)
+            Log(vbCrLf & "[อัปเดต] กำลังตรวจเวอร์ชันล่าสุด...")
+            Updater.Check(Me, False)
+        End Sub
+
+        Private Sub PaintProg(s As Object, e As PaintEventArgs)
+            Dim g = e.Graphics : g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            Dim w = pbar.Width, h = pbar.Height
+            Using b As New SolidBrush(Color.FromArgb(16, 24, 42)) : g.FillRectangle(b, 0, 0, w, h) : End Using
+            Dim fw = CInt((w - 2) * progVal / 100.0)
+            If fw > 0 Then
+                Using b As New Drawing2D.LinearGradientBrush(New Rectangle(1, 1, Math.Max(1, fw), h - 2), Color.FromArgb(53, 208, 127), Color.FromArgb(24, 150, 90), 0.0F)
+                    g.FillRectangle(b, 1, 1, fw, h - 2)
+                End Using
+            End If
+            Using pen As New Pen(Color.FromArgb(48, 84, 148)) : g.DrawRectangle(pen, 0, 0, w - 1, h - 1) : End Using
+            Using f As New Font("Segoe UI", 9, FontStyle.Bold)
+                TextRenderer.DrawText(g, progLabel & "   " & progVal & "%", f, pbar.ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter)
+            End Using
+        End Sub
+
+        Private Sub SetProgress(label As String, pct As Integer)
+            progLabel = label : progVal = Math.Max(0, Math.Min(100, pct))
+            pbar.Invalidate() : pbar.Update()
+        End Sub
+
+        ' จำลองความคืบหน้า (ใช้แทนจนกว่าจะใส่โปรโตคอลอ่าน/เขียนจริง)
+        Private Sub DemoProgress(label As String)
+            For p = 0 To 100 Step 2
+                SetProgress(label, p)
+                System.Threading.Thread.Sleep(25)
+            Next
+        End Sub
+
+        Private Sub RefreshStatus()
+            lblStatus.Text = AppInfo.APP_NAME & "  V" & AppInfo.VERSION & "   ·   " & Config.GetVal("SHOP", AppInfo.SHOP) &
+                "   ·   LINE: " & Config.GetVal("LINE", "-") & "   ·   โทร " & Config.GetVal("PHONE", "-")
+        End Sub
+
+        Private Sub OnContact(s As Object, e As EventArgs)
+            MessageBox.Show("ติดต่อ " & Config.GetVal("SHOP", AppInfo.SHOP) & vbCrLf & vbCrLf &
+                "LINE: " & Config.GetVal("LINE", "-") & vbCrLf &
+                "โทร: " & Config.GetVal("PHONE", "-"), "ติดต่อร้าน", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        End Sub
+
+        Private Sub OnAdmin(s As Object, e As EventArgs)
+            Dim p = Microsoft.VisualBasic.Interaction.InputBox("ใส่รหัสแอดมิน", "เมนูแอดมิน", "")
+            If p = "" Then Return
+            If p <> Config.GetVal("ADMINPASS", "admin") Then MessageBox.Show("รหัสแอดมินไม่ถูกต้อง") : Return
+            Using af As New AdminForm() : af.ShowDialog() : End Using
+            RefreshStatus()
+        End Sub
+
+        Private Sub OnVTick(s As Object, e As EventArgs)
+            If dev IsNot Nothing AndAlso dev.IsConnected Then
+                Dim v = dev.ReadVBatt()
+                If v >= 0 Then lblV.Text = "โวลต์: " & v.ToString("0.0") & " V" Else lblV.Text = "โวลต์: --.- V"
+            End If
+        End Sub
+
+        Private Sub OnConnect(s As Object, e As EventArgs)
+            If cboIface.SelectedIndex < 0 Then Log("เลือก interface ก่อน") : Return
+            If curMod Is Nothing Then Log("เลือกโมดูลทางซ้ายก่อน") : Return
+            Try
+                dev.LoadDll(ifaceList(cboIface.SelectedIndex).Value)
+                dev.OpenConnect(curMod.Protocol, curMod.Baud)
+                Dim pn = If(curMod.Protocol = J2534Device.ISO15765, "CAN 500k", "K-Line 10400")
+                Log("เชื่อมต่อ " & ifaceList(cboIface.SelectedIndex).Key & " สำเร็จ — " & curMod.Label & " [" & pn & "]")
+            Catch ex As Exception
+                Log("เชื่อมต่อล้มเหลว: " & ex.Message)
+            End Try
+        End Sub
+
+        Private Sub OnDisconnect(s As Object, e As EventArgs)
+            Try : dev.CloseAll() : lblV.Text = "โวลต์: --.- V" : Log("ตัดการเชื่อมต่อแล้ว") : Catch ex As Exception : Log(ex.Message) : End Try
+        End Sub
+
+        Private Function ReadReplies(timeoutMs As Integer) As Boolean
+            Dim any = False : Dim deadline = Environment.TickCount + timeoutMs
+            While Environment.TickCount < deadline
+                Dim b = dev.ReadResp(150)
+                If b IsNot Nothing AndAlso b.Length > 0 Then
+                    any = True
+                    Dim sb As New StringBuilder("  RX: ")
+                    For Each x In b : sb.Append(x.ToString("X2") & " ") : Next
+                    Log(sb.ToString())
+                End If
+            End While
+            Return any
+        End Function
+
+        Private Function IsCan() As Boolean
+            Return curMod IsNot Nothing AndAlso curMod.Protocol = J2534Device.ISO15765
+        End Function
+
+        ' ----- ECU info -----
+        Private Sub OnEcuInfo(s As Object, e As EventArgs)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Try
+                Log(vbCrLf & "[ข้อมูล ECU]")
+                If IsCan() Then
+                    dev.SendCmd(New Byte() {&H9, &H2})        ' OBD mode 09 PID 02 = VIN
+                Else
+                    dev.SendCmd(New Byte() {&H10, &H81})       ' KWP StartComm
+                    ReadReplies(300)
+                    dev.SendCmd(New Byte() {&H1A, &H80})       ' KWP ReadEcuId
+                End If
+                If Not ReadReplies(800) Then Log("ไม่มีการตอบกลับ")
+            Catch ex As Exception : Log("ผิดพลาด: " & ex.Message)
+            End Try
+        End Sub
+
+        ' ----- DTC -----
+        Private Sub OnReadDtc(s As Object, e As EventArgs)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Try
+                Log(vbCrLf & "[อ่าน DTC]")
+                If IsCan() Then
+                    dev.SendCmd(New Byte() {&H3})              ' OBD mode 03 = read DTC
+                Else
+                    dev.SendCmd(New Byte() {&H10, &H81}) : ReadReplies(300)
+                    dev.SendCmd(New Byte() {&H18, &H0, &HFF, &H0})   ' KWP ReadDTCByStatus
+                End If
+                If Not ReadReplies(900) Then Log("ไม่มีการตอบกลับ (เช็คสาย/การ init ของรุ่นนี้)")
+            Catch ex As Exception : Log("ผิดพลาด: " & ex.Message)
+            End Try
+        End Sub
+
+        Private Sub OnClearDtc(s As Object, e As EventArgs)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Try
+                Log(vbCrLf & "[ลบ DTC]")
+                If IsCan() Then
+                    dev.SendCmd(New Byte() {&H4})              ' OBD mode 04 = clear DTC
+                Else
+                    dev.SendCmd(New Byte() {&H14, &HFF, &H0})  ' KWP ClearDiag
+                End If
+                If ReadReplies(700) Then Log("ส่งคำสั่งลบแล้ว") Else Log("ไม่มีการตอบกลับ")
+            Catch ex As Exception : Log("ผิดพลาด: " & ex.Message)
+            End Try
+        End Sub
+
+        ' ----- flash (วางโครง) -----
+        Private Sub OnReadFlash(s As Object, e As EventArgs)
+            Log(vbCrLf & "[อ่าน flash] (เดโม่สถานะ) — ต้องใส่โปรโตคอลอ่านของ " & If(curMod Is Nothing, "โมดูล", curMod.Label) & " ก่อนใช้งานจริง")
+            DemoProgress("กำลังดูดไฟล์")
+            Log("ดูดไฟล์ (เดโม่) เสร็จ — ยังไม่ได้อ่านกล่องจริง")
+            SetProgress("พร้อม", 0)
+        End Sub
+        Private Sub OnWriteFlash(s As Object, e As EventArgs)
+            Log(vbCrLf & "[เขียน flash] (เดโม่สถานะ) — ต้องใส่โปรโตคอลเขียน + checksum ของรุ่นนั้นก่อนใช้งานจริง")
+            DemoProgress("กำลังอัดไฟล์")
+            Log("อัดไฟล์ (เดโม่) เสร็จ — ยังไม่ได้เขียนกล่องจริง")
+            SetProgress("พร้อม", 0)
+        End Sub
+
+        ' ----- ไฟล์ -----
+        Private Sub OnOpenFile(s As Object, e As EventArgs)
+            Dim d As New OpenFileDialog() : d.Filter = "ECU bin (*.bin;*.ori;*.*)|*.bin;*.ori;*.*"
+            If d.ShowDialog() <> DialogResult.OK Then Return
+            fileName = d.FileName : fileBuf = File.ReadAllBytes(fileName)
+            Log(vbCrLf & "เปิดไฟล์: " & Path.GetFileName(fileName) & " (" & fileBuf.Length.ToString("N0") & " bytes)")
+        End Sub
+        Private Sub OnSaveFile(s As Object, e As EventArgs)
+            If fileBuf Is Nothing Then Log("ยังไม่ได้เปิดไฟล์") : Return
+            Dim d As New SaveFileDialog() : d.Filter = "ECU bin (*.bin)|*.bin" : d.FileName = "out.bin"
+            If d.ShowDialog() <> DialogResult.OK Then Return
+            File.WriteAllBytes(d.FileName, fileBuf) : Log("บันทึก: " & d.FileName)
+        End Sub
+        Private Sub OnFileInfo(s As Object, e As EventArgs)
+            If fileBuf Is Nothing Then Log("ยังไม่ได้เปิดไฟล์") : Return
+            Log(vbCrLf & "===== ข้อมูลไฟล์ =====")
+            Log("ขนาด : " & fileBuf.Length.ToString("N0") & " bytes")
+            Log("CRC32: " & BinTools.Crc32(fileBuf).ToString("X8") & "   Sum16: " & BinTools.Sum16(fileBuf).ToString("X4"))
+            Log("MD5  : " & BinTools.Md5Hex(fileBuf))
+            Dim ids = BinTools.ExtractIds(fileBuf)
+            Log("รหัสที่พบ (" & ids.Count & "):")
+            Dim n = 0
+            For Each line In ids : Log("  " & line) : n += 1 : If n >= 30 Then Exit For
+            Next
+        End Sub
+        Private Sub OnFixChecksum(s As Object, e As EventArgs)
+            If fileBuf Is Nothing Then Log("ยังไม่ได้เปิดไฟล์") : Return
+            Log(vbCrLf & "[Checksum] Sum16 ปัจจุบัน = " & BinTools.Sum16(fileBuf).ToString("X4"))
+            Log("สูตร checksum ต่างตามรุ่นกล่อง บอกตำแหน่ง + ช่วงคำนวณ ผมใส่สูตรให้ตรงรุ่น")
+        End Sub
+
+        ' ===================== Entry point (อยู่ใน MainForm) =====================
+        <STAThread()>
+        Public Shared Sub Main()
+            Try
+                Application.EnableVisualStyles()
+                Using sp As New SplashForm() : sp.ShowDialog() : End Using
+                If Not Lic.IsLicensed() Then
+                    Using lf As New LicenseForm()
+                        If lf.ShowDialog() <> DialogResult.OK Then Return
+                    End Using
+                End If
+                Application.Run(New MainForm())
+            Catch ex As Exception
+                MessageBox.Show(ex.ToString(), "Jet Flash — Error")
+            End Try
+        End Sub
+    End Class
+
+End Namespace
