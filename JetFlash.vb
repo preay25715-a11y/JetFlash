@@ -844,6 +844,9 @@ Namespace Jet
             tvMods.BackColor = Color.FromArgb(14, 22, 40) : tvMods.ForeColor = Color.White
             tvMods.BorderStyle = BorderStyle.None : tvMods.Font = New Font("Segoe UI", 9) : tvMods.ItemHeight = 22
             tvMods.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left
+            tvMods.HideSelection = False
+            tvMods.DrawMode = TreeViewDrawMode.OwnerDrawText
+            AddHandler tvMods.DrawNode, AddressOf OnDrawNode
             AddHandler tvMods.AfterSelect, AddressOf OnModSelect
             Me.Controls.Add(tvMods)
             BuildCatalog()
@@ -1126,6 +1129,20 @@ Namespace Jet
             AddMod(cP, "Trailblazer (CAN)", CAN, 500000, "Delphi MT80")
 
             tvMods.ExpandAll()
+        End Sub
+
+        ' วาดข้อความ node เอง: ตัวที่เลือก = แดง หนา, ที่เหลือ = ขาว
+        Private Sub OnDrawNode(s As Object, e As DrawTreeNodeEventArgs)
+            Dim selected = (e.State And TreeNodeStates.Selected) <> 0
+            Using bg As New SolidBrush(tvMods.BackColor)
+                e.Graphics.FillRectangle(bg, e.Bounds)
+            End Using
+            Dim style = If(selected, FontStyle.Bold, FontStyle.Regular)
+            Using f As New Font(tvMods.Font, style)
+                Dim col = If(selected, Color.FromArgb(255, 70, 70), Color.White)
+                TextRenderer.DrawText(e.Graphics, e.Node.Text, f, e.Bounds, col,
+                    TextFormatFlags.GlyphOverhangPadding Or TextFormatFlags.NoPrefix Or TextFormatFlags.VerticalCenter)
+            End Using
         End Sub
 
         Private Sub OnModSelect(s As Object, e As TreeViewEventArgs)
