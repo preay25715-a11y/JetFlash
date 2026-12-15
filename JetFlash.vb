@@ -1319,19 +1319,86 @@ Namespace Jet
         End Function
 
         ' ----- ECU info -----
+        ' ส่งคำขอ แล้วรอจน byte แรกของผลตรงกับ posByte (จัดการ 0x78 responsePending); คืน Nothing ถ้า negative/timeout
+        Private Function Ask(req As Byte(), posByte As Byte, timeout As Integer) As Byte()
+            dev.SendCmd(req)
+            Dim deadline = Environment.TickCount + timeout
+            While Environment.TickCount < deadline
+                Dim b = dev.ReadResp(200)
+                If b Is Nothing OrElse b.Length = 0 Then Continue While
+                If b(0) = posByte Then Return b
+                If b(0) = &H7F Then
+                    If b.Length >= 3 AndAlso b(2) = &H78 Then deadline = Environment.TickCount + timeout : Continue While
+                    Return Nothing
+                End If
+            End While
+            Return Nothing
+        End Function
+
+        ' แปลง byte -> ข้อความอ่านได้ (เฉพาะตัวพิมพ์ได้)
+        Private Function AsciiClean(b As Byte(), startIdx As Integer) As String
+            If b Is Nothing OrElse startIdx >= b.Length Then Return ""
+            Dim sb As New StringBuilder()
+            For i = startIdx To b.Length - 1
+                Dim c = b(i)
+                If c >= 32 AndAlso c < 127 Then sb.Append(Chr(c)) ElseIf c <> 0 Then sb.Append("."c)
+            Next
+            Return sb.ToString().Trim()
+        End Function
+
+        ' แปลง byte -> hex
+        Private Function HexOf(b As Byte(), startIdx As Integer) As String
+            If b Is Nothing OrElse startIdx >= b.Length Then Return ""
+            Dim sb As New StringBuilder()
+            For i = startIdx To b.Length - 1 : sb.Append(b(i).ToString("X2") & " ") : Next
+            Return sb.ToString().Trim()
+        End Function
+
+        ' อ่าน 1 DID ผ่าน UDS 0x22 แล้ว log เป็นบรรทัดถ้ามีผล (best-effort — กล่องไหนไม่รองรับก็ข้าม)
+        Private Sub TryDid(label As String, hi As Byte, lo As Byte, asText As Boolean)
+            Dim r = Ask(New Byte() {&H22, hi, lo}, &H62, 1000)
+            If r IsNot Nothing AndAlso r.Length > 3 Then
+                Log("  " & label.PadRight(16) & ": " & If(asText, AsciiClean(r, 3), HexOf(r, 3)))
+            End If
+        End Sub
+
         Private Sub OnEcuInfo(s As Object, e As EventArgs)
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
             Try
-                Log(vbCrLf & "[ข้อมูล ECU]")
+                Log(vbCrLf & "[ข้อมูล ECU] กำลังอ่าน...")
                 If IsCan() Then
-                    dev.SendCmd(New Byte() {&H9, &H2})        ' OBD mode 09 PID 02 = VIN
+                    ' --- OBD mode 09 (ใช้ได้ทุกกล่อง OBD ไม่ต้องปลดล็อก) ---
+                    Dim rv = Ask(New Byte() {&H9, &H2}, &H49, 1200)   ' VIN
+                    If rv IsNot Nothing Then Log("  VIN             : " & AsciiClean(rv, 3)) Else Log("  VIN             : -")
+                    Dim rc = Ask(New Byte() {&H9, &H4}, &H49, 1200)   ' Calibration ID
+                    If rc IsNot Nothing Then Log("  Calibration ID  : " & AsciiClean(rc, 3))
+                    Dim rn = Ask(New Byte() {&H9, &H6}, &H49, 1200)   ' CVN (checksum คาลิเบรชัน)
+                    If rn IsNot Nothing Then Log("  CVN             : " & HexOf(rn, 3))
+                    Dim re = Ask(New Byte() {&H9, &HA}, &H49, 1200)   ' ECU name
+                    If re IsNot Nothing Then Log("  ECU name        : " & AsciiClean(re, 3))
+                    ' --- UDS 0x22 DID มาตรฐาน (best-effort) ---
+                    TryDid("VIN (F190)", &HF1, &H90, True)
+                    TryDid("SW version", &HF1, &H95, True)
+                    TryDid("HW number", &HF1, &H91, True)
+                    TryDid("Spare part", &HF1, &H87, True)
+                    TryDid("ECU serial", &HF1, &H8C, True)
+                    TryDid("Supplier", &HF1, &H8A, True)
                 Else
-                    dev.SendCmd(New Byte() {&H10, &H81})       ' KWP StartComm
-                    ReadReplies(300)
-                    dev.SendCmd(New Byte() {&H1A, &H80})       ' KWP ReadEcuId
+                    ' --- K-line KWP2000: ReadEcuId (0x1A) หลาย identifier ---
+                    dev.SendCmd(New Byte() {&H10, &H81}) : ReadReplies(300)   ' StartComm
+                    Dim ids = New Byte() {&H80, &H9B, &H91, &H92, &H94, &H97}
+                    Dim gotAny = False
+                    For Each idb In ids
+                        Dim r = Ask(New Byte() {&H1A, idb}, &H5A, 900)
+                        If r IsNot Nothing AndAlso r.Length > 2 Then
+                            gotAny = True
+                            Log("  ID " & idb.ToString("X2") & "          : " & AsciiClean(r, 2) & "   [" & HexOf(r, 2) & "]")
+                        End If
+                    Next
+                    If Not gotAny Then Log("  ไม่มีการตอบกลับ (เช็คสาย/การ init ของรุ่นนี้)")
                 End If
-                If Not ReadReplies(800) Then Log("ไม่มีการตอบกลับ")
-            Catch ex As Exception : Log("ผิดพลาด: " & ex.Message)
+                Log("  -- อ่านข้อมูลเสร็จ --")
+            Catch ex As Exception : Log("  ผิดพลาด: " & ex.Message)
             End Try
         End Sub
 
