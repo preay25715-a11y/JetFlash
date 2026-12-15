@@ -46,13 +46,21 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_BODY: ${{ github.event.release.body }}
         run: |
           $tag = "${{ github.event.release.tag_name }}"
           $ver = "${{ env.VER }}"
           $repo = "${{ github.repository }}"
+          $notes = "$env:REL_BODY"
           git fetch origin main
           git checkout -B main origin/main
-          $json = '{"version":"' + $ver + '","url":"https://github.com/' + $repo + '/releases","exe":"https://github.com/' + $repo + '/releases/download/' + $tag + '/JetFlash.exe"}'
+          $obj = [ordered]@{
+            version = $ver
+            url     = "https://github.com/$repo/releases"
+            exe     = "https://github.com/$repo/releases/download/$tag/JetFlash.exe"
+            notes   = $notes
+          }
+          $json = $obj | ConvertTo-Json -Compress
           Set-Content -Path "version.json" -Value $json -NoNewline
           git config user.name "github-actions"
           git config user.email "actions@github.com"

@@ -86,6 +86,7 @@ Namespace Jet
                 Dim mv = Regex.Match(txt, """version""\s*:\s*""([^""]+)""")
                 Dim mu = Regex.Match(txt, """url""\s*:\s*""([^""]+)""")
                 Dim mex = Regex.Match(txt, """exe""\s*:\s*""([^""]+)""")
+                Dim mnotes = Regex.Match(txt, """notes""\s*:\s*""([^""]*)""")
                 If Not mv.Success Then
                     If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ (อ่านเวอร์ชันไม่ได้)")
                     Return
@@ -93,62 +94,16 @@ Namespace Jet
                 Dim latest = mv.Groups(1).Value.Trim()
                 Dim dl = If(mu.Success, mu.Groups(1).Value.Trim(), DEFAULT_DL)
                 Dim exeUrl = If(mex.Success, mex.Groups(1).Value.Trim(), "")
+                Dim notes = If(mnotes.Success, mnotes.Groups(1).Value.Replace("\r", "").Replace("\n", vbCrLf).Replace("\""", """").Replace("\\", "\"), "")
                 If IsNewer(latest, AppInfo.VERSION) Then
-                    If exeUrl <> "" Then
-                        If MessageBox.Show("มีเวอร์ชันใหม่ V" & latest & "  (ปัจจุบัน V" & AppInfo.VERSION & ")" & vbCrLf & "ดาวน์โหลดและติดตั้งทับอัตโนมัติเลยไหม?" & vbCrLf & "(โปรแกรมจะปิดแล้วเปิดใหม่เอง)", "Jet Flash Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) = DialogResult.Yes Then
-                            DoUpdate(exeUrl)
-                        End If
-                    Else
-                        If MessageBox.Show("มีเวอร์ชันใหม่ V" & latest & "  (ปัจจุบัน V" & AppInfo.VERSION & ")" & vbCrLf & "เปิดหน้าดาวน์โหลดเลยไหม?", "Jet Flash Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) = DialogResult.Yes Then
-                            Try : System.Diagnostics.Process.Start(dl) : Catch : End Try
-                        End If
-                    End If
+                    Using f As New UpdateForm(latest, AppInfo.VERSION, notes, exeUrl, dl)
+                        f.ShowDialog()
+                    End Using
                 Else
-                    If Not silent Then MessageBox.Show("ใช้เวอร์ชันล่าสุดอยู่แล้ว (V" & AppInfo.VERSION & ")")
+                    If Not silent Then MessageBox.Show("ใช้เวอร์ชันล่าสุดอยู่แล้ว (V" & AppInfo.VERSION & ")", "Jet Flash", MessageBoxButtons.OK, MessageBoxIcon.Information)
                 End If
             Catch ex As Exception
                 If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ: " & ex.Message)
-            End Try
-        End Sub
-
-        ' ดาวน์โหลด exe ใหม่ -> เขียน batch สลับไฟล์ทับตัวเก่า -> เปิดใหม่
-        Private Sub DoUpdate(exeUrl As String)
-            Try
-                Dim cur = Application.ExecutablePath
-                Dim dir = Path.GetDirectoryName(cur)
-                Dim exeName = Path.GetFileName(cur)
-                Dim newExe = Path.Combine(dir, "JetFlash_new.exe")
-                If File.Exists(newExe) Then File.Delete(newExe)
-
-                System.Net.ServicePointManager.SecurityProtocol = CType(3072, System.Net.SecurityProtocolType)
-                Using wc As New System.Net.WebClient()
-                    wc.Headers.Add("User-Agent", "JetFlash")
-                    wc.DownloadFile(exeUrl, newExe)
-                End Using
-                If (New IO.FileInfo(newExe)).Length < 1000 Then
-                    MessageBox.Show("ดาวน์โหลดไฟล์อัปเดตไม่สมบูรณ์ (ยังไม่มีไฟล์ในหน้า Releases?)")
-                    Return
-                End If
-
-                Dim bat = Path.Combine(dir, "jf_update.bat")
-                Dim sb As New StringBuilder()
-                sb.AppendLine("@echo off")
-                sb.AppendLine("cd /d """ & dir & """")
-                sb.AppendLine(":wait")
-                sb.AppendLine("tasklist /fi ""imagename eq " & exeName & """ | find /i """ & exeName & """ >nul")
-                sb.AppendLine("if %errorlevel%==0 ( timeout /t 1 /nobreak >nul & goto wait )")
-                sb.AppendLine("move /y ""JetFlash_new.exe"" """ & exeName & """ >nul")
-                sb.AppendLine("start """" """ & exeName & """")
-                sb.AppendLine("del ""%~f0""")
-                File.WriteAllText(bat, sb.ToString())
-
-                Dim psi As New System.Diagnostics.ProcessStartInfo(bat)
-                psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
-                psi.CreateNoWindow = True
-                System.Diagnostics.Process.Start(psi)
-                Application.Exit()
-            Catch ex As Exception
-                MessageBox.Show("อัปเดตไม่สำเร็จ: " & ex.Message)
             End Try
         End Sub
 
@@ -169,6 +124,105 @@ Namespace Jet
             Dim r As Integer : Integer.TryParse(sb.ToString(), r) : Return r
         End Function
     End Module
+
+    ' ===================== หน้าต่างอัปเดต (UI) =====================
+    Public Class UpdateForm
+        Inherits Form
+        Private ReadOnly exeUrl As String
+        Private ReadOnly dlPage As String
+        Private ReadOnly newExe As String
+        Private pbar As ProgressBar
+        Private lblPct As Label
+        Private btnNow, btnLater As Button
+        Private wc As System.Net.WebClient
+
+        Public Sub New(latest As String, current As String, notes As String, exeUrlIn As String, dlPageIn As String)
+            exeUrl = exeUrlIn : dlPage = dlPageIn
+            newExe = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "JetFlash_new.exe")
+            Me.Text = "อัปเดต Jet Flash" : Me.Size = New Size(470, 350)
+            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            Dim lt As New Label() : lt.Text = "มีเวอร์ชันใหม่!" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 15, FontStyle.Bold) : lt.Left = 20 : lt.Top = 16 : lt.Width = 430 : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+            Dim lv As New Label() : lv.Text = "เวอร์ชันใหม่  V" & latest & "          (ที่ใช้อยู่ V" & current & ")" : lv.ForeColor = Color.White : lv.Font = New Font("Segoe UI", 10) : lv.Left = 20 : lv.Top = 52 : lv.Width = 430 : lv.BackColor = Color.Transparent : Me.Controls.Add(lv)
+
+            Dim ln As New Label() : ln.Text = "รายละเอียด:" : ln.ForeColor = Color.FromArgb(150, 185, 220) : ln.Left = 20 : ln.Top = 80 : ln.Width = 200 : ln.BackColor = Color.Transparent : Me.Controls.Add(ln)
+            Dim txtNotes As New TextBox() : txtNotes.Multiline = True : txtNotes.ReadOnly = True : txtNotes.ScrollBars = ScrollBars.Vertical
+            txtNotes.Left = 20 : txtNotes.Top = 100 : txtNotes.Width = 430 : txtNotes.Height = 100
+            txtNotes.BackColor = Color.FromArgb(10, 16, 30) : txtNotes.ForeColor = Color.FromArgb(200, 225, 255) : txtNotes.BorderStyle = BorderStyle.FixedSingle
+            txtNotes.Text = If(notes.Trim() = "", "มีอัปเดตใหม่พร้อมให้ติดตั้ง", notes)
+            Me.Controls.Add(txtNotes)
+
+            pbar = New ProgressBar() : pbar.Left = 20 : pbar.Top = 210 : pbar.Width = 430 : pbar.Height = 20 : pbar.Visible = False : Me.Controls.Add(pbar)
+            lblPct = New Label() : lblPct.Left = 20 : lblPct.Top = 234 : lblPct.Width = 430 : lblPct.ForeColor = Color.FromArgb(120, 230, 160) : lblPct.BackColor = Color.Transparent : lblPct.TextAlign = ContentAlignment.MiddleCenter : Me.Controls.Add(lblPct)
+
+            btnNow = New Button() : btnNow.Text = If(exeUrl = "", "เปิดหน้าดาวน์โหลด", "อัปเดตเลย") : btnNow.SetBounds(20, 266, 205, 38)
+            btnNow.FlatStyle = FlatStyle.Flat : btnNow.FlatAppearance.BorderSize = 0 : btnNow.BackColor = Color.FromArgb(30, 111, 224) : btnNow.ForeColor = Color.White : btnNow.Font = New Font("Segoe UI", 10, FontStyle.Bold)
+            AddHandler btnNow.Click, AddressOf OnNow : Me.Controls.Add(btnNow)
+            btnLater = New Button() : btnLater.Text = "ภายหลัง" : btnLater.SetBounds(245, 266, 205, 38)
+            btnLater.FlatStyle = FlatStyle.Flat : btnLater.FlatAppearance.BorderSize = 0 : btnLater.BackColor = Color.FromArgb(60, 70, 100) : btnLater.ForeColor = Color.White : btnLater.Font = New Font("Segoe UI", 10)
+            AddHandler btnLater.Click, Sub(se As Object, ev As EventArgs) Me.Close()
+            Me.Controls.Add(btnLater)
+        End Sub
+
+        Private Sub OnNow(s As Object, e As EventArgs)
+            If exeUrl = "" Then
+                Try : System.Diagnostics.Process.Start(dlPage) : Catch : End Try
+                Me.Close() : Return
+            End If
+            btnNow.Enabled = False : btnLater.Enabled = False
+            pbar.Visible = True : lblPct.Text = "กำลังเริ่มดาวน์โหลด..."
+            Try
+                If File.Exists(newExe) Then File.Delete(newExe)
+                System.Net.ServicePointManager.SecurityProtocol = CType(3072, System.Net.SecurityProtocolType)
+                wc = New System.Net.WebClient() : wc.Headers.Add("User-Agent", "JetFlash")
+                AddHandler wc.DownloadProgressChanged, AddressOf OnProgress
+                AddHandler wc.DownloadFileCompleted, AddressOf OnDone
+                wc.DownloadFileAsync(New Uri(exeUrl), newExe)
+            Catch ex As Exception
+                lblPct.Text = "ผิดพลาด: " & ex.Message : btnNow.Enabled = True : btnLater.Enabled = True
+            End Try
+        End Sub
+
+        Private Sub OnProgress(s As Object, e As System.Net.DownloadProgressChangedEventArgs)
+            Dim p = e.ProgressPercentage : If p < 0 Then p = 0
+            If p > 100 Then p = 100
+            pbar.Value = p
+            lblPct.Text = "ดาวน์โหลด " & p & "%   (" & (e.BytesReceived \ 1024) & " / " & (e.TotalBytesToReceive \ 1024) & " KB)"
+        End Sub
+
+        Private Sub OnDone(s As Object, e As System.ComponentModel.AsyncCompletedEventArgs)
+            If e.Error IsNot Nothing Then
+                lblPct.Text = "ดาวน์โหลดไม่สำเร็จ: " & e.Error.Message : btnNow.Enabled = True : btnLater.Enabled = True : Return
+            End If
+            Try
+                If (New IO.FileInfo(newExe)).Length < 1000 Then
+                    lblPct.Text = "ไฟล์อัปเดตไม่สมบูรณ์ (ยังไม่มีไฟล์ใน Releases?)" : btnNow.Enabled = True : btnLater.Enabled = True : Return
+                End If
+                lblPct.Text = "ดาวน์โหลดเสร็จ กำลังติดตั้ง..."
+                Dim dir = Path.GetDirectoryName(Application.ExecutablePath)
+                Dim exeName = Path.GetFileName(Application.ExecutablePath)
+                Dim bat = Path.Combine(dir, "jf_update.bat")
+                Dim sb As New StringBuilder()
+                sb.AppendLine("@echo off")
+                sb.AppendLine("cd /d """ & dir & """")
+                sb.AppendLine(":wait")
+                sb.AppendLine("tasklist /fi ""imagename eq " & exeName & """ | find /i """ & exeName & """ >nul")
+                sb.AppendLine("if %errorlevel%==0 ( timeout /t 1 /nobreak >nul & goto wait )")
+                sb.AppendLine("move /y ""JetFlash_new.exe"" """ & exeName & """ >nul")
+                sb.AppendLine("start """" """ & exeName & """")
+                sb.AppendLine("del ""%~f0""")
+                File.WriteAllText(bat, sb.ToString())
+                Dim psi As New System.Diagnostics.ProcessStartInfo(bat)
+                psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden : psi.CreateNoWindow = True
+                System.Diagnostics.Process.Start(psi)
+                Application.Exit()
+            Catch ex As Exception
+                lblPct.Text = "ติดตั้งไม่สำเร็จ: " & ex.Message : btnNow.Enabled = True : btnLater.Enabled = True
+            End Try
+        End Sub
+    End Class
 
     ' ค่าตั้งของโมดูล (ผูกกับ node ใน TreeView)
     Public Class ModuleCfg
