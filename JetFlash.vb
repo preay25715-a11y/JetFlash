@@ -915,10 +915,11 @@ Namespace Jet
             NiceButton("ตัดการเชื่อมต่อ", 472, 138, 128, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
             NiceButton("ข้อมูล ECU", 608, 138, 120, AddressOf OnEcuInfo, Color.FromArgb(14, 155, 214))
 
-            NiceButton("อ่าน DTC", 346, 180, 120, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
-            NiceButton("ลบ DTC", 472, 180, 120, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
-            NiceButton("อ่าน ECU", 598, 180, 130, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
-            NiceButton("เขียน ECU", 734, 180, 130, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
+            NiceButton("อ่าน DTC", 346, 180, 104, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
+            NiceButton("ลบ DTC", 456, 180, 92, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
+            NiceButton("ดูดไฟล์", 554, 180, 108, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
+            NiceButton("อัดไฟล์", 668, 180, 108, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
+            NiceButton("ตั้งค่าแฟลช", 782, 180, 110, AddressOf OnFlashCfg, Color.FromArgb(120, 90, 30))
 
             NiceButton("เปิดไฟล์", 346, 222, 120, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
             NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
@@ -1434,9 +1435,16 @@ Namespace Jet
 
         ' ----- flash (วางโครง) -----
         ' ===== พารามิเตอร์ flash (ตั้งตามกล่องแต่ละรุ่น) =====
+        ' ===== พารามิเตอร์ flash (ตั้งค่าได้ผ่านปุ่ม "ตั้งค่าแฟลช") =====
         Private flashAddr As UInteger = &H0UI          ' ที่อยู่เริ่มของหน่วยความจำ
         Private flashSize As UInteger = &H100000UI     ' ขนาดที่จะอ่าน (ตัวอย่าง 1MB) — ตั้งตามกล่อง
-        Private Const UDS_BLK As Integer = 256         ' ขนาดบล็อกต่อครั้ง (เขียน)
+        Private flashAlfid As Byte = &H44              ' addressAndLengthFormatIdentifier (hi=ไบต์ size, lo=ไบต์ addr)
+        Private flashDfi As Byte = &H0                 ' dataFormatIdentifier (0=ไม่บีบอัด/ไม่เข้ารหัส)
+        Private eraseRoutine As Integer = &HFF00       ' RoutineControl erase (0 = ข้าม)
+        Private checkRoutine As Integer = &HFF01       ' RoutineControl check dependencies (0 = ข้าม)
+        Private doEraseBeforeWrite As Boolean = True
+        Private doResetAfter As Boolean = True
+        Private Const UDS_BLK As Integer = 256         ' ขนาดบล็อก fallback ถ้ากล่องไม่บอก maxNumberOfBlockLength
 
         ' seed -> key : *** ใส่สูตรจริงของกล่องตรงนี้ *** (ตอนนี้ placeholder: คืน seed กลับ ใช้ได้เฉพาะกล่องไม่ล็อก)
         Private Function Seed2Key(seed As Byte()) As Byte()
@@ -1445,6 +1453,47 @@ Namespace Jet
 
         Private Function Addr4(v As UInteger) As Byte()
             Return New Byte() {CByte((v >> 24) And &HFF), CByte((v >> 16) And &HFF), CByte((v >> 8) And &HFF), CByte(v And &HFF)}
+        End Function
+
+        ' แปลงค่าเป็น N ไบต์ big-endian (N = 1..4) ตาม ALFID
+        Private Function AddrN(v As UInteger, nbytes As Integer) As Byte()
+            If nbytes < 1 Then nbytes = 1
+            If nbytes > 4 Then nbytes = 4
+            Dim b(nbytes - 1) As Byte
+            For i = 0 To nbytes - 1
+                b(nbytes - 1 - i) = CByte((v >> (i * 8)) And &HFF)
+            Next
+            Return b
+        End Function
+
+        ' แยก maxNumberOfBlockLength จากผล RequestDownload/Upload (74/75 LFID bytes...)
+        ' หมายเหตุ: ค่านี้รวม SID(1)+blockSequenceCounter(1) ดังนั้นข้อมูลจริง/บล็อก = max - 2
+        Private Function ParseMaxBlock(resp As Byte()) As Integer
+            If resp Is Nothing OrElse resp.Length < 3 Then Return 0
+            Dim nbytes = (resp(1) >> 4) And &HF
+            If nbytes <= 0 OrElse resp.Length < 2 + nbytes Then Return 0
+            Dim v As Long = 0
+            For i = 0 To nbytes - 1 : v = (v << 8) Or resp(2 + i) : Next
+            Return CInt(Math.Min(v, Integer.MaxValue))
+        End Function
+
+        ' RoutineControl: start (sub=01) แล้ว poll ผล (sub=03) จนเสร็จ/หมดเวลา
+        Private Function RunRoutine(rid As Integer, label As String) As Boolean
+            If rid = 0 Then Return True   ' ข้าม
+            Dim hi = CByte((rid >> 8) And &HFF) : Dim lo = CByte(rid And &HFF)
+            Log("  routine " & label & " (31 01 " & hi.ToString("X2") & lo.ToString("X2") & ")")
+            Dim r = Ask(New Byte() {&H31, &H1, hi, lo}, &H71, 8000)
+            If r Is Nothing Then Log("    เริ่ม routine ไม่ผ่าน") : Return False
+            ' poll ผล (บางกล่องเสร็จทันที)
+            Dim deadline = Environment.TickCount + 15000
+            While Environment.TickCount < deadline
+                Dim rp = Ask(New Byte() {&H31, &H3, hi, lo}, &H71, 3000)
+                If rp Is Nothing Then Return True   ' ไม่รองรับ poll = ถือว่าเสร็จ
+                ' routineStatus: 0x00 = เสร็จ/ว่าง, อื่น ๆ = ยังทำงาน
+                If rp.Length < 5 OrElse rp(4) = 0 Then Return True
+                System.Threading.Thread.Sleep(200)
+            End While
+            Return True
         End Function
 
         ' ส่ง UDS แล้วรอผลบวก (จัดการ responsePending 0x78); คืน Nothing ถ้า negative/timeout
@@ -1488,21 +1537,32 @@ Namespace Jet
         ' ----- อ่าน flash (RequestUpload 35 -> TransferData 36 loop) -----
         Private Sub OnReadFlash(s As Object, e As EventArgs)
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Dim addrN = flashAlfid And &HF : Dim sizeN = (flashAlfid >> 4) And &HF
             Try
-                Log(vbCrLf & "[อ่าน flash] ลำดับ UDS มาตรฐาน (addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & ")")
+                Log(vbCrLf & "[อ่าน flash/ดูดไฟล์] ลำดับ UDS มาตรฐาน (addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & " ALFID=" & flashAlfid.ToString("X2") & ")")
+                ' 1) extended session
                 If Uds(New Byte() {&H10, &H3}, 1500) Is Nothing Then Log("  เข้า extended session (10 03) ไม่ได้") : SetProgress("พร้อม", 0) : Return
+                ' 2) security access
                 If Not SecurityAccess() Then Log("  Security access ไม่ผ่าน — กล่องล็อก ต้องใส่สูตร seed/key จริงใน Seed2Key") : SetProgress("พร้อม", 0) : Return
-                Dim req As New List(Of Byte)() : req.Add(&H35) : req.Add(&H0) : req.Add(&H44) : req.AddRange(Addr4(flashAddr)) : req.AddRange(Addr4(flashSize))
-                If Uds(req.ToArray(), 2000) Is Nothing Then Log("  RequestUpload (35) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                ' 3) RequestUpload (35 DFI ALFID addr size)
+                Dim req As New List(Of Byte)() : req.Add(&H35) : req.Add(flashDfi) : req.Add(flashAlfid)
+                req.AddRange(AddrN(flashAddr, addrN)) : req.AddRange(AddrN(flashSize, sizeN))
+                Dim ru = Uds(req.ToArray(), 2000)
+                If ru Is Nothing Then Log("  RequestUpload (35) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                ' 4) maxNumberOfBlockLength จากผล 75 (รวม SID+BSC จึง -2)
+                Dim maxBlk = ParseMaxBlock(ru) : Dim chunk = If(maxBlk > 2, maxBlk - 2, UDS_BLK)
+                Log("  maxBlockLength = " & maxBlk & " -> chunk " & chunk & " bytes/บล็อก")
+                ' 5) TransferData loop
                 Dim buf As New List(Of Byte)() : Dim bsc As Byte = 1 : Dim total = CInt(flashSize)
                 While buf.Count < total
-                    Dim r = Uds(New Byte() {&H36, bsc}, 2000)
+                    Dim r = Uds(New Byte() {&H36, bsc}, 3000)
                     If r Is Nothing OrElse r.Length < 2 OrElse r(0) <> &H76 Then Log("  TransferData หยุดที่ " & buf.Count & " bytes") : Exit While
                     For i = 2 To r.Length - 1 : buf.Add(r(i)) : Next
-                    bsc = CByte((CInt(bsc) + 1) And &HFF) : If bsc = 0 Then bsc = 1
+                    bsc = CByte((CInt(bsc) + 1) And &HFF)   ' 0xFF -> 0x00 (ตาม ISO 14229)
                     SetProgress("กำลังดูดไฟล์", CInt(buf.Count * 100L \ total))
                 End While
-                Uds(New Byte() {&H37}, 1500)   ' TransferExit
+                ' 6) TransferExit
+                Uds(New Byte() {&H37}, 1500)
                 SetProgress("ดูดไฟล์เสร็จ", 100)
                 Dim d As New SaveFileDialog() : d.Filter = "ECU bin (*.bin)|*.bin" : d.FileName = "read.bin"
                 If d.ShowDialog() = DialogResult.OK Then File.WriteAllBytes(d.FileName, buf.ToArray()) : Log("  บันทึก " & buf.Count & " bytes -> " & d.FileName)
@@ -1513,39 +1573,106 @@ Namespace Jet
             End Try
         End Sub
 
-        ' ----- เขียน flash (RequestDownload 34 -> TransferData 36 loop) -----
+        ' ----- เขียน flash: pre-prog -> prog session -> security -> erase -> download -> transfer -> exit -> check -> reset -----
         Private Sub OnWriteFlash(s As Object, e As EventArgs)
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
             Dim od As New OpenFileDialog() : od.Filter = "ECU bin (*.bin)|*.bin;*.*"
             If od.ShowDialog() <> DialogResult.OK Then Return
             Dim data = File.ReadAllBytes(od.FileName)
-            If MessageBox.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตรผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
+            If MessageBox.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตร/พารามิเตอร์ผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
+            Dim addrN = flashAlfid And &HF : Dim sizeN = (flashAlfid >> 4) And &HF
             Try
-                Log(vbCrLf & "[เขียน flash] ลำดับ UDS มาตรฐาน (" & data.Length.ToString("N0") & " bytes)")
-                If Uds(New Byte() {&H10, &H2}, 1500) Is Nothing Then Log("  เข้า programming session (10 02) ไม่ได้") : SetProgress("พร้อม", 0) : Return
+                Log(vbCrLf & "[เขียน flash/อัดไฟล์] ลำดับ UDS มาตรฐาน (" & data.Length.ToString("N0") & " bytes, ALFID=" & flashAlfid.ToString("X2") & ")")
+                ' 1) pre-programming: extended session + ปิด DTC + ปิดการสื่อสารปกติ
+                Uds(New Byte() {&H10, &H3}, 1500)
+                Uds(New Byte() {&H85, &H2}, 1000)          ' ControlDTCSetting = off
+                Uds(New Byte() {&H28, &H3, &H1}, 1000)     ' CommunicationControl: disable Tx/Rx (normal)
+                ' 2) programming session
+                If Uds(New Byte() {&H10, &H2}, 2000) Is Nothing Then Log("  เข้า programming session (10 02) ไม่ได้") : SetProgress("พร้อม", 0) : Return
+                ' 3) security access
                 If Not SecurityAccess() Then Log("  Security access ไม่ผ่าน — หยุด (กันเขียนผิด)") : SetProgress("พร้อม", 0) : Return
-                ' หมายเหตุ: บางกล่องต้อง erase ก่อนด้วย RoutineControl (31) — ขึ้นกับรุ่น
-                Dim req As New List(Of Byte)() : req.Add(&H34) : req.Add(&H0) : req.Add(&H44) : req.AddRange(Addr4(flashAddr)) : req.AddRange(Addr4(CUInt(data.Length)))
-                If Uds(req.ToArray(), 2000) Is Nothing Then Log("  RequestDownload (34) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                ' 4) erase routine (ถ้าตั้งไว้)
+                If doEraseBeforeWrite Then
+                    SetProgress("กำลังลบหน่วยความจำ", 0)
+                    If Not RunRoutine(eraseRoutine, "erase") Then Log("  erase ไม่ผ่าน (บางกล่องไม่ต้อง erase ก็ข้ามได้)")
+                End If
+                ' 5) RequestDownload (34 DFI ALFID addr size)
+                Dim req As New List(Of Byte)() : req.Add(&H34) : req.Add(flashDfi) : req.Add(flashAlfid)
+                req.AddRange(AddrN(flashAddr, addrN)) : req.AddRange(AddrN(CUInt(data.Length), sizeN))
+                Dim rd = Uds(req.ToArray(), 2000)
+                If rd Is Nothing Then Log("  RequestDownload (34) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
+                Dim maxBlk = ParseMaxBlock(rd) : Dim chunk = If(maxBlk > 2, maxBlk - 2, UDS_BLK)
+                If chunk > UDS_BLK AndAlso maxBlk = 0 Then chunk = UDS_BLK
+                Log("  maxBlockLength = " & maxBlk & " -> chunk " & chunk & " bytes/บล็อก")
+                ' 6) TransferData loop
                 Dim bsc As Byte = 1 : Dim off = 0
                 While off < data.Length
-                    Dim n = Math.Min(UDS_BLK, data.Length - off)
+                    Dim n = Math.Min(chunk, data.Length - off)
                     Dim msg As New List(Of Byte)() : msg.Add(&H36) : msg.Add(bsc)
                     For i = 0 To n - 1 : msg.Add(data(off + i)) : Next
-                    Dim r = Uds(msg.ToArray(), 2000)
+                    Dim r = Uds(msg.ToArray(), 3000)
                     If r Is Nothing OrElse r(0) <> &H76 Then Log("  เขียนหยุดที่ " & off & " bytes") : Exit While
-                    off += n : bsc = CByte((CInt(bsc) + 1) And &HFF) : If bsc = 0 Then bsc = 1
+                    off += n : bsc = CByte((CInt(bsc) + 1) And &HFF)   ' 0xFF -> 0x00
                     SetProgress("กำลังอัดไฟล์", CInt(off * 100L \ data.Length))
                 End While
-                Uds(New Byte() {&H37}, 1500)   ' TransferExit
-                ' หมายเหตุ: ปิดท้ายด้วย RoutineControl (31) ตรวจ checksum/verify — ขึ้นกับรุ่น
+                ' 7) TransferExit
+                Uds(New Byte() {&H37}, 2000)
+                ' 8) check programming dependencies/checksum (ถ้าตั้งไว้)
+                SetProgress("กำลังตรวจสอบ", 100)
+                RunRoutine(checkRoutine, "check")
+                ' 9) ECU reset + เปิดการสื่อสาร/DTC กลับ
+                If doResetAfter Then Uds(New Byte() {&H11, &H1}, 2000)
+                Uds(New Byte() {&H28, &H0, &H1}, 1000)     ' CommunicationControl: enable
+                Uds(New Byte() {&H85, &H1}, 1000)          ' ControlDTCSetting = on
                 SetProgress("อัดไฟล์เสร็จ", 100)
-                Log("  เขียนเสร็จ " & off & " bytes")
+                Log("  เขียนเสร็จ " & off & "/" & data.Length & " bytes")
             Catch ex As Exception
                 Log("  ผิดพลาด: " & ex.Message)
             Finally
                 SetProgress("พร้อม", 0)
             End Try
+        End Sub
+
+        ' ----- ตั้งค่าพารามิเตอร์ flash (ต่อกล่อง) -----
+        Private Function HexU(txt As String, dflt As UInteger) As UInteger
+            txt = txt.Trim().Replace("0x", "").Replace("0X", "").Replace(" ", "")
+            Dim v As UInteger
+            If UInteger.TryParse(txt, Globalization.NumberStyles.HexNumber, Nothing, v) Then Return v
+            Return dflt
+        End Function
+
+        Private Sub OnFlashCfg(s As Object, e As EventArgs)
+            Dim f As New Form() : f.Text = "ตั้งค่าแฟลช (ต่อกล่อง)" : f.Size = New Size(400, 380)
+            f.StartPosition = FormStartPosition.CenterParent : f.BackColor = Color.FromArgb(13, 22, 40)
+            f.FormBorderStyle = FormBorderStyle.FixedDialog : f.MaximizeBox = False : f.MinimizeBox = False
+            Dim yy = 18
+            Dim mkRow = Function(cap As String, val As String) As TextBox
+                           Dim l As New Label() : l.Text = cap : l.ForeColor = Color.White : l.Left = 18 : l.Top = yy + 3 : l.Width = 180 : l.BackColor = Color.Transparent : f.Controls.Add(l)
+                           Dim t As New TextBox() : t.Text = val : t.Left = 205 : t.Top = yy : t.Width = 160 : t.BackColor = Color.FromArgb(10, 16, 30) : t.ForeColor = Color.White : t.BorderStyle = BorderStyle.FixedSingle : f.Controls.Add(t)
+                           yy += 34
+                           Return t
+                       End Function
+            Dim tAddr = mkRow("ที่อยู่เริ่ม (hex)", flashAddr.ToString("X"))
+            Dim tSize = mkRow("ขนาด (hex)", flashSize.ToString("X"))
+            Dim tAlf = mkRow("ALFID (hi=size,lo=addr)", flashAlfid.ToString("X2"))
+            Dim tDfi = mkRow("DFI (0=ปกติ)", flashDfi.ToString("X2"))
+            Dim tEr = mkRow("Erase routine (hex,0=ข้าม)", eraseRoutine.ToString("X"))
+            Dim tCk = mkRow("Check routine (hex,0=ข้าม)", checkRoutine.ToString("X"))
+            Dim cbEr As New CheckBox() : cbEr.Text = "Erase ก่อนเขียน" : cbEr.Checked = doEraseBeforeWrite : cbEr.ForeColor = Color.White : cbEr.Left = 18 : cbEr.Top = yy : cbEr.Width = 160 : cbEr.BackColor = Color.Transparent : f.Controls.Add(cbEr)
+            Dim cbRs As New CheckBox() : cbRs.Text = "ECU reset หลังเขียน" : cbRs.Checked = doResetAfter : cbRs.ForeColor = Color.White : cbRs.Left = 190 : cbRs.Top = yy : cbRs.Width = 175 : cbRs.BackColor = Color.Transparent : f.Controls.Add(cbRs)
+            yy += 36
+            Dim bOk As New Button() : bOk.Text = "บันทึก" : bOk.SetBounds(205, yy, 160, 34) : bOk.FlatStyle = FlatStyle.Flat : bOk.FlatAppearance.BorderSize = 0 : bOk.BackColor = Color.FromArgb(30, 111, 224) : bOk.ForeColor = Color.White : bOk.DialogResult = DialogResult.OK : f.Controls.Add(bOk) : f.AcceptButton = bOk
+            If f.ShowDialog() = DialogResult.OK Then
+                flashAddr = HexU(tAddr.Text, flashAddr)
+                flashSize = HexU(tSize.Text, flashSize)
+                flashAlfid = CByte(HexU(tAlf.Text, flashAlfid) And &HFF)
+                flashDfi = CByte(HexU(tDfi.Text, flashDfi) And &HFF)
+                eraseRoutine = CInt(HexU(tEr.Text, CUInt(eraseRoutine)))
+                checkRoutine = CInt(HexU(tCk.Text, CUInt(checkRoutine)))
+                doEraseBeforeWrite = cbEr.Checked
+                doResetAfter = cbRs.Checked
+                Log(vbCrLf & "[ตั้งค่าแฟลช] addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & " ALFID=" & flashAlfid.ToString("X2") & " DFI=" & flashDfi.ToString("X2") & " erase=" & eraseRoutine.ToString("X") & " check=" & checkRoutine.ToString("X"))
+            End If
         End Sub
 
         ' ----- ไฟล์ -----
