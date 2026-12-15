@@ -630,8 +630,22 @@ Namespace Jet
                 Dim sz = g.MeasureString(t, f)
                 g.DrawString(t, f, New SolidBrush(Color.FromArgb(143, 180, 214)), (Me.Width - sz.Width) / 2, 196)
             End Using
-            g.FillRectangle(New SolidBrush(Color.FromArgb(20, 35, 64)), New Rectangle(110, 232, 300, 8))
-            g.FillRectangle(New SolidBrush(Color.FromArgb(45, 140, 255)), New Rectangle(110, 232, CInt(300 * prog / 100.0), 8))
+            ' แถบโหลด (มุมมน)
+            Using bg As New SolidBrush(Color.FromArgb(20, 35, 64))
+                g.FillRectangle(bg, New Rectangle(110, 236, 300, 8))
+            End Using
+            Using fg As New Drawing2D.LinearGradientBrush(New Rectangle(110, 236, 300, 8), Color.FromArgb(60, 180, 255), Color.FromArgb(30, 110, 220), 0.0F)
+                g.FillRectangle(fg, New Rectangle(110, 236, CInt(300 * Math.Min(prog, 100) / 100.0), 8))
+            End Using
+            Using f As New Font("Segoe UI", 9)
+                Dim t = "กำลังโหลด... " & Math.Min(prog, 100) & "%"
+                Dim sz = g.MeasureString(t, f)
+                g.DrawString(t, f, New SolidBrush(Color.FromArgb(150, 185, 220)), (Me.Width - sz.Width) / 2, 252)
+            End Using
+            ' กรอบเน้น
+            Using pen As New Pen(Color.FromArgb(45, 140, 255), 2)
+                g.DrawRectangle(pen, 1, 1, Me.Width - 3, Me.Height - 3)
+            End Using
         End Sub
     End Class
 
@@ -906,6 +920,7 @@ Namespace Jet
         Private curMod As ModuleCfg
         Private fileBuf() As Byte
         Private fileName As String = ""
+        Private btnMin, btnMax, btnClose As Button   ' ปุ่มหัวหน้าต่าง UI เอง
 
         Private Class BtnState
             Public Text As String
@@ -920,7 +935,19 @@ Namespace Jet
             Me.AutoScaleMode = AutoScaleMode.None
             Me.DoubleBuffered = True : Me.ResizeRedraw = True
             Me.MinimumSize = New Size(900, 580)
+            Me.FormBorderStyle = FormBorderStyle.None          ' ใช้หัวหน้าต่าง UI ของเราเอง
+            Try : Me.MaximizedBounds = Screen.FromPoint(Me.Location).WorkingArea : Catch : End Try
             Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            ' ----- ปุ่มหัวหน้าต่าง (ย่อ/ขยาย/ปิด) มุมบนขวา -----
+            btnMin = MakeCapBtn("0", Color.FromArgb(40, 70, 120))
+            AddHandler btnMin.Click, Sub(se As Object, ev As EventArgs) Me.WindowState = FormWindowState.Minimized
+            btnMax = MakeCapBtn("1", Color.FromArgb(40, 70, 120))
+            AddHandler btnMax.Click, AddressOf OnToggleMax
+            btnClose = MakeCapBtn("r", Color.FromArgb(200, 55, 55))
+            AddHandler btnClose.Click, Sub(se As Object, ev As EventArgs) Me.Close()
+            Me.Controls.Add(btnMin) : Me.Controls.Add(btnMax) : Me.Controls.Add(btnClose)
+            PositionCaption()
 
             ' ----- ซ้าย: เมนูยี่ห้อ -> รุ่น -----
             Dim lbM As New Label() : lbM.Text = "เลือกยี่ห้อ / รุ่นรถ" : lbM.ForeColor = Color.FromArgb(120, 200, 255) : lbM.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lbM.Left = 24 : lbM.Top = 76 : lbM.Width = 280 : lbM.BackColor = Color.Transparent : Me.Controls.Add(lbM)
@@ -993,9 +1020,66 @@ Namespace Jet
         End Sub
 
         ' ---------- สเกลทุกอย่างให้สมส่วนตามขนาดจอ ----------
+        ' ---------- หัวหน้าต่าง UI เอง (ปุ่ม + ลาก + ปรับขนาด) ----------
+        Private Function MakeCapBtn(glyph As String, hoverCol As Color) As Button
+            Dim b As New Button()
+            b.Text = glyph : b.Font = New Font("Marlett", 9)
+            b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0
+            b.BackColor = Color.FromArgb(15, 30, 60)
+            b.FlatAppearance.MouseOverBackColor = hoverCol
+            b.FlatAppearance.MouseDownBackColor = hoverCol
+            b.ForeColor = Color.White : b.TabStop = False
+            Return b
+        End Function
+
+        Private Sub OnToggleMax(s As Object, e As EventArgs)
+            Try : Me.MaximizedBounds = Screen.FromControl(Me).WorkingArea : Catch : End Try
+            If Me.WindowState = FormWindowState.Maximized Then
+                Me.WindowState = FormWindowState.Normal : btnMax.Text = "1"
+            Else
+                Me.WindowState = FormWindowState.Maximized : btnMax.Text = "2"
+            End If
+        End Sub
+
+        Private Sub PositionCaption()
+            If btnClose Is Nothing Then Return
+            Dim u = uiScale
+            Dim bw = CInt(44 * u) : Dim bh = CInt(30 * u) : Dim ty = CInt(6 * u) : Dim gap = CInt(2 * u)
+            Dim f As New Font("Marlett", Math.Max(7.0F, 9 * u))
+            Dim rightX = Me.ClientSize.Width - CInt(6 * u)
+            btnClose.SetBounds(rightX - bw, ty, bw, bh) : btnClose.Font = f
+            btnMax.SetBounds(btnClose.Left - gap - bw, ty, bw, bh) : btnMax.Font = f
+            btnMin.SetBounds(btnMax.Left - gap - bw, ty, bw, bh) : btnMin.Font = f
+            btnMin.BringToFront() : btnMax.BringToFront() : btnClose.BringToFront()
+        End Sub
+
+        Protected Overrides Sub WndProc(ByRef m As Message)
+            Const WM_NCHITTEST As Integer = &H84
+            If m.Msg = WM_NCHITTEST AndAlso Me.WindowState = FormWindowState.Normal Then
+                Dim lp = m.LParam.ToInt32()
+                Dim gx = lp And &HFFFF : If gx > 32767 Then gx -= 65536
+                Dim gy = (lp >> 16) And &HFFFF : If gy > 32767 Then gy -= 65536
+                Dim p = Me.PointToClient(New Point(gx, gy))
+                Dim b = 6 : Dim w = Me.ClientSize.Width : Dim h = Me.ClientSize.Height
+                Dim lft = p.X <= b : Dim rgt = p.X >= w - b : Dim tp = p.Y <= b : Dim bt = p.Y >= h - b
+                If tp AndAlso lft Then m.Result = New IntPtr(13) : Return
+                If tp AndAlso rgt Then m.Result = New IntPtr(14) : Return
+                If bt AndAlso lft Then m.Result = New IntPtr(16) : Return
+                If bt AndAlso rgt Then m.Result = New IntPtr(17) : Return
+                If lft Then m.Result = New IntPtr(10) : Return
+                If rgt Then m.Result = New IntPtr(11) : Return
+                If tp Then m.Result = New IntPtr(12) : Return
+                If bt Then m.Result = New IntPtr(15) : Return
+                If p.Y <= CInt(62 * uiScale) Then m.Result = New IntPtr(2) : Return   ' HTCAPTION = ลากย้าย
+                m.Result = New IntPtr(1) : Return                                      ' HTCLIENT
+            End If
+            MyBase.WndProc(m)
+        End Sub
+
         Private Sub InitScaling()
             origSize = Me.ClientSize
             For Each c As Control In Me.Controls
+                If c Is btnMin OrElse c Is btnMax OrElse c Is btnClose Then Continue For
                 c.Anchor = AnchorStyles.Top Or AnchorStyles.Left
                 origBounds(c) = c.Bounds
                 origFont(c) = c.Font.Size
@@ -1019,6 +1103,7 @@ Namespace Jet
                     c.Region = RoundRegion(c.Width, c.Height, CInt(9 * uiScale))
                 End If
             Next
+            PositionCaption()
             Me.Invalidate()
         End Sub
 
