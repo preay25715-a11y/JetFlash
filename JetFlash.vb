@@ -1624,7 +1624,7 @@ Namespace Jet
         ' ----- อ่าน flash (RequestUpload 35 -> TransferData 36 loop) -----
         Private Sub OnReadFlash(s As Object, e As EventArgs)
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
-            Dim addrN = flashAlfid And &HF : Dim sizeN = (flashAlfid >> 4) And &HF
+            Dim nAddr = flashAlfid And &HF : Dim nSize = (flashAlfid >> 4) And &HF
             Try
                 Log(vbCrLf & "[อ่าน flash/ดูดไฟล์] ลำดับ UDS มาตรฐาน (addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & " ALFID=" & flashAlfid.ToString("X2") & ")")
                 ' 1) extended session
@@ -1633,7 +1633,7 @@ Namespace Jet
                 If Not SecurityAccess() Then Log("  Security access ไม่ผ่าน — กล่องล็อก ต้องใส่สูตร seed/key จริงใน Seed2Key") : SetProgress("พร้อม", 0) : Return
                 ' 3) RequestUpload (35 DFI ALFID addr size)
                 Dim req As New List(Of Byte)() : req.Add(&H35) : req.Add(flashDfi) : req.Add(flashAlfid)
-                req.AddRange(AddrN(flashAddr, addrN)) : req.AddRange(AddrN(flashSize, sizeN))
+                req.AddRange(AddrN(flashAddr, nAddr)) : req.AddRange(AddrN(flashSize, nSize))
                 Dim ru = Uds(req.ToArray(), 2000)
                 If ru Is Nothing Then Log("  RequestUpload (35) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
                 ' 4) maxNumberOfBlockLength จากผล 75 (รวม SID+BSC จึง -2)
@@ -1669,7 +1669,7 @@ Namespace Jet
             If JfMsg.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตร/พารามิเตอร์ผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
             ' ถามเรื่องล็อคการอ่านหลังเขียน (กันผู้อื่นดูดจูนออกไป)
             Dim lockIt = (JfMsg.Show("ล็อคการอ่าน ECU หลังเขียนเสร็จหรือไม่?" & vbCrLf & "(กันไม่ให้คนอื่นดูด/อ่านไฟล์จูนออกไป — ใช้ได้เฉพาะรุ่นที่ตั้งเลข lock routine ไว้แล้ว)", "ล็อคการอ่าน", MessageBoxButtons.YesNo, MessageBoxIcon.Question) = DialogResult.Yes)
-            Dim addrN = flashAlfid And &HF : Dim sizeN = (flashAlfid >> 4) And &HF
+            Dim nAddr = flashAlfid And &HF : Dim nSize = (flashAlfid >> 4) And &HF
             Try
                 Log(vbCrLf & "[เขียน flash/อัดไฟล์] ลำดับ UDS มาตรฐาน (" & data.Length.ToString("N0") & " bytes, ALFID=" & flashAlfid.ToString("X2") & ")")
                 ' 1) pre-programming: extended session + ปิด DTC + ปิดการสื่อสารปกติ
@@ -1687,7 +1687,7 @@ Namespace Jet
                 End If
                 ' 5) RequestDownload (34 DFI ALFID addr size)
                 Dim req As New List(Of Byte)() : req.Add(&H34) : req.Add(flashDfi) : req.Add(flashAlfid)
-                req.AddRange(AddrN(flashAddr, addrN)) : req.AddRange(AddrN(CUInt(data.Length), sizeN))
+                req.AddRange(AddrN(flashAddr, nAddr)) : req.AddRange(AddrN(CUInt(data.Length), nSize))
                 Dim rd = Uds(req.ToArray(), 2000)
                 If rd Is Nothing Then Log("  RequestDownload (34) ไม่ผ่าน") : SetProgress("พร้อม", 0) : Return
                 Dim maxBlk = ParseMaxBlock(rd) : Dim chunk = If(maxBlk > 2, maxBlk - 2, UDS_BLK)
