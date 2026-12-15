@@ -88,7 +88,7 @@ Namespace Jet
                 Dim mex = Regex.Match(txt, """exe""\s*:\s*""([^""]+)""")
                 Dim mnotes = Regex.Match(txt, """notes""\s*:\s*""([^""]*)""")
                 If Not mv.Success Then
-                    If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ (อ่านเวอร์ชันไม่ได้)")
+                    If Not silent Then JfMsg.Show("ตรวจอัปเดตไม่สำเร็จ (อ่านเวอร์ชันไม่ได้)")
                     Return
                 End If
                 Dim latest = mv.Groups(1).Value.Trim()
@@ -100,10 +100,10 @@ Namespace Jet
                         f.ShowDialog()
                     End Using
                 Else
-                    If Not silent Then MessageBox.Show("ใช้เวอร์ชันล่าสุดอยู่แล้ว (V" & AppInfo.VERSION & ")", "Jet Flash", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    If Not silent Then JfMsg.Show("ใช้เวอร์ชันล่าสุดอยู่แล้ว (V" & AppInfo.VERSION & ")", "Jet Flash", MessageBoxButtons.OK, MessageBoxIcon.Information)
                 End If
             Catch ex As Exception
-                If Not silent Then MessageBox.Show("ตรวจอัปเดตไม่สำเร็จ: " & ex.Message)
+                If Not silent Then JfMsg.Show("ตรวจอัปเดตไม่สำเร็จ: " & ex.Message)
             End Try
         End Sub
 
@@ -218,9 +218,91 @@ Namespace Jet
                 psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden : psi.CreateNoWindow = True
                 System.Diagnostics.Process.Start(psi)
                 Application.Exit()
-            Catch ex As Exception
-                lblPct.Text = "ติดตั้งไม่สำเร็จ: " & ex.Message : btnNow.Enabled = True : btnLater.Enabled = True
+            Catch exr As Exception
+                lblPct.Text = "ติดตั้งไม่สำเร็จ: " & exr.Message : btnNow.Enabled = True : btnLater.Enabled = True
             End Try
+        End Sub
+    End Class
+
+    ' ===================== กล่องข้อความ UI (แทน MessageBox) =====================
+    Public Class JfMsg
+        Inherits Form
+        Private result As DialogResult = DialogResult.Cancel
+
+        Public Overloads Shared Function Show(text As String) As DialogResult
+            Return Core(text, "Jet Flash", MessageBoxButtons.OK, MessageBoxIcon.None)
+        End Function
+        Public Overloads Shared Function Show(text As String, title As String) As DialogResult
+            Return Core(text, title, MessageBoxButtons.OK, MessageBoxIcon.None)
+        End Function
+        Public Overloads Shared Function Show(text As String, title As String, buttons As MessageBoxButtons, icon As MessageBoxIcon) As DialogResult
+            Return Core(text, title, buttons, icon)
+        End Function
+
+        Private Shared Function Core(text As String, title As String, buttons As MessageBoxButtons, icon As MessageBoxIcon) As DialogResult
+            Using f As New JfMsg(text, title, buttons, icon)
+                f.ShowDialog()
+                Return f.result
+            End Using
+        End Function
+
+        Private Sub New(text As String, title As String, buttons As MessageBoxButtons, icon As MessageBoxIcon)
+            Me.Text = title : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.StartPosition = FormStartPosition.CenterScreen
+            Me.MaximizeBox = False : Me.MinimizeBox = False : Me.ShowInTaskbar = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            Dim accent = Color.FromArgb(30, 111, 224) : Dim glyph = "i"
+            Select Case icon
+                Case MessageBoxIcon.Warning : accent = Color.FromArgb(220, 160, 40) : glyph = "!"
+                Case MessageBoxIcon.[Error] : accent = Color.FromArgb(214, 70, 70) : glyph = "x"
+                Case MessageBoxIcon.Question : accent = Color.FromArgb(30, 111, 224) : glyph = "?"
+                Case MessageBoxIcon.Information : accent = Color.FromArgb(14, 155, 214) : glyph = "i"
+            End Select
+
+            Dim fnt As New Font("Segoe UI", 10)
+            Dim maxW = 360
+            Dim sz = TextRenderer.MeasureText(text, fnt, New Size(maxW, 1000), TextFormatFlags.WordBreak)
+            Dim leftPad = If(icon = MessageBoxIcon.None, 22, 72)
+            Dim lbl As New Label() : lbl.Text = text : lbl.Font = fnt : lbl.ForeColor = Color.White
+            lbl.Left = leftPad : lbl.Top = 24 : lbl.Width = maxW : lbl.Height = sz.Height + 6 : lbl.BackColor = Color.Transparent
+            Me.Controls.Add(lbl)
+
+            If icon <> MessageBoxIcon.None Then
+                Dim ic As New Label() : ic.Text = glyph : ic.Font = New Font("Segoe UI", 20, FontStyle.Bold) : ic.ForeColor = accent
+                ic.Left = 18 : ic.Top = 20 : ic.Width = 46 : ic.Height = 46 : ic.TextAlign = ContentAlignment.MiddleCenter : ic.BackColor = Color.Transparent
+                Me.Controls.Add(ic)
+            End If
+
+            Dim btnTop = lbl.Top + lbl.Height + 22
+            Dim fw = Math.Max(300, leftPad + maxW + 22)
+            Me.ClientSize = New Size(fw, btnTop + 50)
+            Dim rightEdge = fw - 20
+
+            Select Case buttons
+                Case MessageBoxButtons.YesNo
+                    MkBtn("ไม่", DialogResult.No, rightEdge - 100, btnTop, Color.FromArgb(60, 70, 100))
+                    MkBtn("ใช่", DialogResult.Yes, rightEdge - 210, btnTop, accent)
+                Case MessageBoxButtons.OKCancel
+                    MkBtn("ยกเลิก", DialogResult.Cancel, rightEdge - 100, btnTop, Color.FromArgb(60, 70, 100))
+                    MkBtn("ตกลง", DialogResult.OK, rightEdge - 210, btnTop, accent)
+                Case MessageBoxButtons.YesNoCancel
+                    MkBtn("ยกเลิก", DialogResult.Cancel, rightEdge - 100, btnTop, Color.FromArgb(60, 70, 100))
+                    MkBtn("ไม่", DialogResult.No, rightEdge - 210, btnTop, Color.FromArgb(60, 70, 100))
+                    MkBtn("ใช่", DialogResult.Yes, rightEdge - 320, btnTop, accent)
+                Case Else
+                    MkBtn("ตกลง", DialogResult.OK, rightEdge - 100, btnTop, accent)
+            End Select
+        End Sub
+
+        Private Sub MkBtn(cap As String, dr As DialogResult, bx As Integer, by As Integer, col As Color)
+            Dim b As New Button() : b.Text = cap : b.SetBounds(bx, by, 100, 34)
+            b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0 : b.BackColor = col : b.ForeColor = Color.White
+            b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            AddHandler b.Click, Sub(se As Object, ev As EventArgs)
+                                    result = dr : Me.Close()
+                                End Sub
+            Me.Controls.Add(b)
         End Sub
     End Class
 
@@ -703,7 +785,7 @@ Namespace Jet
 
         Private Sub OnGen(s As Object, e As EventArgs)
             Dim mid = txtMid.Text.Trim().ToUpper()
-            If mid = "" Then MessageBox.Show("ใส่รหัสเครื่องก่อน") : Return
+            If mid = "" Then JfMsg.Show("ใส่รหัสเครื่องก่อน") : Return
             Dim exp = Lic.MakeExpiry(DurDays())
             Dim licKey = Lic.Generate(mid, exp)
             txtOut.Text = licKey
@@ -821,7 +903,7 @@ Namespace Jet
             Config.SetVal("PHONE", txtPhone.Text.Trim())
             If txtPass.Text.Trim() <> "" Then Config.SetVal("ADMINPASS", txtPass.Text.Trim())
             Config.Save()
-            MessageBox.Show("บันทึกแล้ว")
+            JfMsg.Show("บันทึกแล้ว")
             Me.DialogResult = DialogResult.OK : Me.Close()
         End Sub
     End Class
@@ -847,7 +929,7 @@ Namespace Jet
                 Try : File.WriteAllText(Lic.LicFile(), key) : Catch : End Try
                 Me.DialogResult = DialogResult.OK : Me.Close()
             Else
-                MessageBox.Show("License Key ไม่ถูกต้อง หรือหมดอายุ")
+                JfMsg.Show("License Key ไม่ถูกต้อง หรือหมดอายุ")
             End If
         End Sub
     End Class
@@ -1263,7 +1345,7 @@ Namespace Jet
         End Sub
 
         Private Sub OnContact(s As Object, e As EventArgs)
-            MessageBox.Show("ติดต่อ " & Config.GetVal("SHOP", AppInfo.SHOP) & vbCrLf & vbCrLf &
+            JfMsg.Show("ติดต่อ " & Config.GetVal("SHOP", AppInfo.SHOP) & vbCrLf & vbCrLf &
                 "LINE: " & Config.GetVal("LINE", "Preawtuner") & vbCrLf &
                 "โทร: " & Config.GetVal("PHONE", "0870656088") & vbCrLf & vbCrLf &
                 "License: " & Lic.LicenseExpiry(), "ติดต่อร้าน", MessageBoxButtons.OK, MessageBoxIcon.Information)
@@ -1272,7 +1354,7 @@ Namespace Jet
         Private Sub OnAdmin(s As Object, e As EventArgs)
             Dim p = Microsoft.VisualBasic.Interaction.InputBox("ใส่รหัสแอดมิน", "เมนูแอดมิน", "")
             If p = "" Then Return
-            If p <> Config.GetVal("ADMINPASS", "admin") Then MessageBox.Show("รหัสแอดมินไม่ถูกต้อง") : Return
+            If p <> Config.GetVal("ADMINPASS", "admin") Then JfMsg.Show("รหัสแอดมินไม่ถูกต้อง") : Return
             Using af As New AdminForm() : af.ShowDialog() : End Using
             RefreshStatus()
         End Sub
@@ -1442,6 +1524,7 @@ Namespace Jet
         Private flashDfi As Byte = &H0                 ' dataFormatIdentifier (0=ไม่บีบอัด/ไม่เข้ารหัส)
         Private eraseRoutine As Integer = &HFF00       ' RoutineControl erase (0 = ข้าม)
         Private checkRoutine As Integer = &HFF01       ' RoutineControl check dependencies (0 = ข้าม)
+        Private lockRoutine As Integer = &H0           ' RoutineControl ล็อคการอ่าน (0 = ยังไม่ตั้ง — ร้านใส่เลขของรุ่นเอง)
         Private doEraseBeforeWrite As Boolean = True
         Private doResetAfter As Boolean = True
         Private Const UDS_BLK As Integer = 256         ' ขนาดบล็อก fallback ถ้ากล่องไม่บอก maxNumberOfBlockLength
@@ -1579,7 +1662,9 @@ Namespace Jet
             Dim od As New OpenFileDialog() : od.Filter = "ECU bin (*.bin)|*.bin;*.*"
             If od.ShowDialog() <> DialogResult.OK Then Return
             Dim data = File.ReadAllBytes(od.FileName)
-            If MessageBox.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตร/พารามิเตอร์ผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
+            If JfMsg.Show("จะเขียนไฟล์ " & data.Length.ToString("N0") & " bytes ลงกล่องจริง" & vbCrLf & "ถ้าลำดับ/สูตร/พารามิเตอร์ผิด กล่องพังได้ แน่ใจหรือไม่?", "ยืนยันเขียน ECU", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) <> DialogResult.Yes Then Return
+            ' ถามเรื่องล็อคการอ่านหลังเขียน (กันผู้อื่นดูดจูนออกไป)
+            Dim lockIt = (JfMsg.Show("ล็อคการอ่าน ECU หลังเขียนเสร็จหรือไม่?" & vbCrLf & "(กันไม่ให้คนอื่นดูด/อ่านไฟล์จูนออกไป — ใช้ได้เฉพาะรุ่นที่ตั้งเลข lock routine ไว้แล้ว)", "ล็อคการอ่าน", MessageBoxButtons.YesNo, MessageBoxIcon.Question) = DialogResult.Yes)
             Dim addrN = flashAlfid And &HF : Dim sizeN = (flashAlfid >> 4) And &HF
             Try
                 Log(vbCrLf & "[เขียน flash/อัดไฟล์] ลำดับ UDS มาตรฐาน (" & data.Length.ToString("N0") & " bytes, ALFID=" & flashAlfid.ToString("X2") & ")")
@@ -1620,6 +1705,16 @@ Namespace Jet
                 ' 8) check programming dependencies/checksum (ถ้าตั้งไว้)
                 SetProgress("กำลังตรวจสอบ", 100)
                 RunRoutine(checkRoutine, "check")
+                ' 8.5) ล็อคการอ่าน (ถ้าผู้ใช้เลือก)
+                If lockIt Then
+                    If lockRoutine <> 0 Then
+                        Log("  ล็อคการอ่าน ECU...")
+                        RunRoutine(lockRoutine, "lock-read")
+                    Else
+                        Log("  *ล็อคการอ่าน: ยังไม่ได้ตั้งเลข lock routine ของรุ่นนี้ (ไปที่ 'ตั้งค่าแฟลช') — ข้าม")
+                        Log("   หมายเหตุ: การกันอ่านหลักอยู่ที่ Security Access อยู่แล้ว ถ้าไม่มี key ก็ดูดไม่ได้")
+                    End If
+                End If
                 ' 9) ECU reset + เปิดการสื่อสาร/DTC กลับ
                 If doResetAfter Then Uds(New Byte() {&H11, &H1}, 2000)
                 Uds(New Byte() {&H28, &H0, &H1}, 1000)     ' CommunicationControl: enable
@@ -1642,7 +1737,7 @@ Namespace Jet
         End Function
 
         Private Sub OnFlashCfg(s As Object, e As EventArgs)
-            Dim f As New Form() : f.Text = "ตั้งค่าแฟลช (ต่อกล่อง)" : f.Size = New Size(400, 380)
+            Dim f As New Form() : f.Text = "ตั้งค่าแฟลช (ต่อกล่อง)" : f.Size = New Size(400, 430)
             f.StartPosition = FormStartPosition.CenterParent : f.BackColor = Color.FromArgb(13, 22, 40)
             f.FormBorderStyle = FormBorderStyle.FixedDialog : f.MaximizeBox = False : f.MinimizeBox = False
             Dim yy = 18
@@ -1658,6 +1753,7 @@ Namespace Jet
             Dim tDfi = mkRow("DFI (0=ปกติ)", flashDfi.ToString("X2"))
             Dim tEr = mkRow("Erase routine (hex,0=ข้าม)", eraseRoutine.ToString("X"))
             Dim tCk = mkRow("Check routine (hex,0=ข้าม)", checkRoutine.ToString("X"))
+            Dim tLk = mkRow("Lock-read routine (hex,0=ปิด)", lockRoutine.ToString("X"))
             Dim cbEr As New CheckBox() : cbEr.Text = "Erase ก่อนเขียน" : cbEr.Checked = doEraseBeforeWrite : cbEr.ForeColor = Color.White : cbEr.Left = 18 : cbEr.Top = yy : cbEr.Width = 160 : cbEr.BackColor = Color.Transparent : f.Controls.Add(cbEr)
             Dim cbRs As New CheckBox() : cbRs.Text = "ECU reset หลังเขียน" : cbRs.Checked = doResetAfter : cbRs.ForeColor = Color.White : cbRs.Left = 190 : cbRs.Top = yy : cbRs.Width = 175 : cbRs.BackColor = Color.Transparent : f.Controls.Add(cbRs)
             yy += 36
@@ -1669,6 +1765,7 @@ Namespace Jet
                 flashDfi = CByte(HexU(tDfi.Text, flashDfi) And &HFF)
                 eraseRoutine = CInt(HexU(tEr.Text, CUInt(eraseRoutine)))
                 checkRoutine = CInt(HexU(tCk.Text, CUInt(checkRoutine)))
+                lockRoutine = CInt(HexU(tLk.Text, CUInt(lockRoutine)))
                 doEraseBeforeWrite = cbEr.Checked
                 doResetAfter = cbRs.Checked
                 Log(vbCrLf & "[ตั้งค่าแฟลช] addr=0x" & flashAddr.ToString("X") & " size=0x" & flashSize.ToString("X") & " ALFID=" & flashAlfid.ToString("X2") & " DFI=" & flashDfi.ToString("X2") & " erase=" & eraseRoutine.ToString("X") & " check=" & checkRoutine.ToString("X"))
@@ -1719,7 +1816,7 @@ Namespace Jet
                 End If
                 Application.Run(New MainForm())
             Catch ex As Exception
-                MessageBox.Show(ex.ToString(), "Jet Flash — Error")
+                JfMsg.Show(ex.ToString(), "Jet Flash — Error")
             End Try
         End Sub
     End Class
