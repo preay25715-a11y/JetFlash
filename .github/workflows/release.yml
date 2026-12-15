@@ -2,8 +2,9 @@ name: Build and Release Jet Flash
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    paths:
+      - 'VERSION'
 
 permissions:
   contents: write
@@ -12,16 +13,15 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout (tag)
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set version from tag
+      - name: Read version from VERSION file
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          $ver = $tag.TrimStart('v')
+          $ver = (Get-Content VERSION -Raw).Trim()
           "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAG=v$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Inject version and license secret
         shell: pwsh
@@ -45,7 +45,7 @@ jobs:
         run: |
           $tag = "${{ env.TAG }}"
           $ver = "${{ env.VER }}"
-          $exists = gh release view "$tag" 2>$null
+          gh release view "$tag" 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload "$tag" "bin/Release/JetFlash.exe" --clobber
           } else {
