@@ -1,63 +1,90 @@
 name: Build and Release Jet Flash
 
+# วิธีออกเวอร์ชันใหม่: แก้เลขในไฟล์ VERSION (เช่น 1.4.3) แล้ว commit ขึ้น branch main
+#  -> ถ้ายังไม่มี Release เลขนั้น จะ build + ออก Release vX.Y.Z + อัปเดต version.json ให้เอง
+#  -> ถ้ามี Release เลขนั้นอยู่แล้ว (push อย่างอื่น เช่นแก้โค้ด) = ข้าม ไม่ build ซ้ำ
+# push ขึ้น branch อื่น (ไม่ใช่ main) = build ตรวจว่าคอมไพล์ผ่านเท่านั้น ไม่ออก Release
 on:
-  release:
-    types: [published]
+  push:
+    branches: ['**']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout (tag)
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set version from tag
-        shell: pwsh
+      - name: Read version and decide
+        id: ver
+        shell: bash
         run: |
-          $tag = "${{ github.event.release.tag_name }}"
-          $ver = $tag.TrimStart('v')
-          "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          VER=$(tr -d '[:space:]' < VERSION)
+          if [ -z "$VER" ]; then echo "VERSION ว่าง"; exit 1; fi
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          MODE=check
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              MODE=skip
+              echo "Release v$VER มีอยู่แล้ว - ข้าม"
+            else
+              MODE=release
+              echo "จะออก Release v$VER"
+            fi
+          else
+            echo "branch อื่น - build ตรวจคอมไพล์อย่างเดียว"
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
 
       - name: Inject version and license secret
+        if: steps.ver.outputs.mode != 'skip'
         shell: pwsh
         run: |
           $f = "JetFlash.vb"
           $c = Get-Content $f -Raw
-          $c = $c.Replace("__VERSION__", "${{ env.VER }}")
+          $c = $c.Replace("__VERSION__", "${{ steps.ver.outputs.ver }}")
           $c = $c.Replace("__SECRET__", "${{ secrets.LICENSE_SECRET }}")
           Set-Content -Path $f -Value $c -NoNewline
 
       - name: Setup MSBuild
+        if: steps.ver.outputs.mode != 'skip'
         uses: microsoft/setup-msbuild@v2
 
       - name: Build (Release)
+        if: steps.ver.outputs.mode != 'skip'
         run: msbuild JetFlash.vbproj /p:Configuration=Release /p:Platform=AnyCPU
 
-      - name: Upload JetFlash.exe to the release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "bin/Release/JetFlash.exe" --clobber
+      - name: Create GitHub release
+        if: steps.ver.outputs.mode == 'release'
+        shell: bash
+        run: |
+          VER="${{ steps.ver.outputs.ver }}"
+          gh release create "v$VER" "bin/Release/JetFlash.exe" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Jet Flash v$VER" --generate-notes --latest
 
       - name: Update version.json on main
+        if: steps.ver.outputs.mode == 'release'
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REL_BODY: ${{ github.event.release.body }}
         run: |
-          $tag = "${{ github.event.release.tag_name }}"
-          $ver = "${{ env.VER }}"
+          $ver = "${{ steps.ver.outputs.ver }}"
           $repo = "${{ github.repository }}"
-          $notes = "$env:REL_BODY"
+          $notes = (git log -1 --pretty=%s) | Out-String
+          $notes = $notes.Trim()
           git fetch origin main
           git checkout -B main origin/main
           $obj = [ordered]@{
             version = $ver
             url     = "https://github.com/$repo/releases"
-            exe     = "https://github.com/$repo/releases/download/$tag/JetFlash.exe"
+            exe     = "https://github.com/$repo/releases/download/v$ver/JetFlash.exe"
             notes   = $notes
           }
           $json = $obj | ConvertTo-Json -Compress
