@@ -1,8 +1,9 @@
 name: Build and Release Jet Flash
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
@@ -17,9 +18,10 @@ jobs:
       - name: Set version from tag
         shell: pwsh
         run: |
-          $tag = "${{ github.event.release.tag_name }}"
+          $tag = "${{ github.ref_name }}"
           $ver = $tag.TrimStart('v')
           "VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Inject version and license secret
         shell: pwsh
@@ -36,22 +38,30 @@ jobs:
       - name: Build (Release)
         run: msbuild JetFlash.vbproj /p:Configuration=Release /p:Platform=AnyCPU
 
-      - name: Upload JetFlash.exe to the release
+      - name: Create release and upload JetFlash.exe
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "bin/Release/JetFlash.exe" --clobber
+        run: |
+          $tag = "${{ env.TAG }}"
+          $ver = "${{ env.VER }}"
+          $exists = gh release view "$tag" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$tag" "bin/Release/JetFlash.exe" --clobber
+          } else {
+            gh release create "$tag" "bin/Release/JetFlash.exe" --title "Jet Flash $ver" --generate-notes
+          }
 
       - name: Update version.json on main
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REL_BODY: ${{ github.event.release.body }}
         run: |
-          $tag = "${{ github.event.release.tag_name }}"
+          $tag = "${{ env.TAG }}"
           $ver = "${{ env.VER }}"
           $repo = "${{ github.repository }}"
-          $notes = "$env:REL_BODY"
+          $notes = (git log -1 --pretty=%s) | Out-String
+          $notes = $notes.Trim()
           git fetch origin main
           git checkout -B main origin/main
           $obj = [ordered]@{
