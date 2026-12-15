@@ -635,87 +635,135 @@ Namespace Jet
         End Sub
     End Class
 
+    ' ===================== ระบบ License (ECDSA P-256 ผูกกับเครื่อง ออฟไลน์) =====================
+    ' ลูกค้าเปิดหน้า License -> ส่ง "รหัสเครื่อง" ให้ร้าน -> ร้านออกคีย์ด้วย LicenseMaker (เก็บ private key)
+    ' -> ลูกค้าวางคีย์ -> เปิดใช้งาน  | แอปฝังแค่ public key จึงปลอมคีย์ไม่ได้
+    ' คีย์: JET1-<base64url(payload)>.<base64url(sig)>  payload = machineId|PLAN|expiryYYYYMMDD(0=ถาวร)|name
     Public Module Lic
+        ' public key (P-256) — ชุดเดียวกับ JetECURemap เพื่อให้ LicenseMaker ของร้านออกคีย์ได้เลย
+        Private Const PubX As String = "R5vs9p53HwiRIbXu1kXXbZW+Ld1vejXmq91p0VZFj74="
+        Private Const PubY As String = "/LtY6Ji1401VRmJmjtTatGcqO5RxAzbXeBFjPAHnEEs="
+
+        ' รหัสเครื่อง (จาก MachineGuid ของ Windows) -> XXXX-XXXX-XXXX-XXXX
         Public Function MachineKey() As String
-            Dim raw = Environment.MachineName.ToUpper() & "JETFLASH"
-            Using s = SHA256.Create()
-                Dim h = s.ComputeHash(Encoding.ASCII.GetBytes(raw))
-                Dim sb As New StringBuilder()
-                For i = 0 To 3 : sb.Append(h(i).ToString("X2")) : Next
-                Return sb.ToString()
+            Dim g As String = ""
+            Try
+                Using bk = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
+                    Using k = bk.OpenSubKey("SOFTWARE\Microsoft\Cryptography")
+                        If k IsNot Nothing Then g = CStr(k.GetValue("MachineGuid", ""))
+                    End Using
+                End Using
+            Catch
+            End Try
+            If String.IsNullOrEmpty(g) Then g = Environment.MachineName & Environment.UserName
+            Using sha = SHA256.Create()
+                Dim h = sha.ComputeHash(Encoding.UTF8.GetBytes("JETFLASH|" & g))
+                Dim hex As New StringBuilder()
+                For i = 0 To 7 : hex.Append(h(i).ToString("X2")) : Next
+                Dim s = hex.ToString()
+                Return s.Substring(0, 4) & "-" & s.Substring(4, 4) & "-" & s.Substring(8, 4) & "-" & s.Substring(12, 4)
             End Using
+        End Function
+
+        Private Function AppDataDir() As String
+            Dim d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JetFlash")
+            Directory.CreateDirectory(d)
+            Return d
         End Function
         Public Function LicFile() As String
-            Return Path.Combine(Application.StartupPath, "jetflash.lic")
+            Return Path.Combine(AppDataDir(), "license.dat")
+        End Function
+        Private Function SeenFile() As String
+            Return Path.Combine(AppDataDir(), "seen.dat")
         End Function
 
-        ' ต้องตรงกับค่า SECRET ในไฟล์ออก License (JetFlash_License.html)
-        Private Const SECRET As String = "__SECRET__"
-
-        Private Function HmacHex(secret As String, msg As String) As String
-            Using h As New System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret))
-                Dim b = h.ComputeHash(Encoding.UTF8.GetBytes(msg))
-                Dim sb As New StringBuilder()
-                For Each x In b : sb.Append(x.ToString("X2")) : Next
-                Return sb.ToString()
-            End Using
+        Private Function B64UrlDecode(s As String) As Byte()
+            s = s.Replace("-", "+").Replace("_", "/")
+            Select Case s.Length Mod 4
+                Case 2 : s &= "=="
+                Case 3 : s &= "="
+            End Select
+            Return Convert.FromBase64String(s)
         End Function
 
-        ' ตรวจ License ว่าตรงกับเครื่องนี้และยังไม่หมดอายุ
-        Public Function Validate(license As String) As Boolean
+        Private Function StripWs(s As String) As String
+            Dim sb As New StringBuilder()
+            For Each ch In s
+                If Not Char.IsWhiteSpace(ch) Then sb.Append(ch)
+            Next
+            Return sb.ToString()
+        End Function
+
+        ' ตรวจคีย์: คืน True ถ้าลายเซ็นผ่าน + ตรงเครื่อง + ยังไม่หมดอายุ (คืนวันหมดอายุ/ชื่อผ่าน ByRef)
+        Private Function ParseKey(key As String, ByRef expiry As Date, ByRef custName As String) As Boolean
+            expiry = Date.MinValue : custName = ""
             Try
-                Dim lic = license.Trim().ToUpper()
-                Dim i = lic.IndexOf("-"c)
-                If i <= 0 Then Return False
-                Dim expiryCode = lic.Substring(0, i)
-                Dim sig = lic.Substring(i + 1)
-                Dim calc = HmacHex(SECRET, MachineKey() & "|" & expiryCode).Substring(0, 8)
-                If sig <> calc Then Return False
-                If expiryCode = "PERM" Then Return True
-                If expiryCode.Length <> 8 Then Return False
-                Dim y = CInt(expiryCode.Substring(0, 4))
-                Dim mo = CInt(expiryCode.Substring(4, 2))
-                Dim da = CInt(expiryCode.Substring(6, 2))
-                Return Date.Today <= New Date(y, mo, da)
+                key = StripWs(key)
+                If Not key.StartsWith("JET1-") Then Return False
+                key = key.Substring(5)
+                Dim parts = key.Split("."c)
+                If parts.Length <> 2 Then Return False
+                Dim payload = B64UrlDecode(parts(0))
+                Dim sig = B64UrlDecode(parts(1))
+                Dim pr As New ECParameters()
+                pr.Curve = ECCurve.NamedCurves.nistP256
+                pr.Q = New ECPoint()
+                pr.Q.X = Convert.FromBase64String(PubX)
+                pr.Q.Y = Convert.FromBase64String(PubY)
+                Using ec = ECDsa.Create()
+                    ec.ImportParameters(pr)
+                    If Not ec.VerifyData(payload, sig, HashAlgorithmName.SHA256) Then Return False
+                End Using
+                Dim f = Encoding.UTF8.GetString(payload).Split("|"c)
+                If f.Length < 4 Then Return False
+                If f(0) <> MachineKey().Replace("-", "") Then Return False
+                If f(2) <> "0" Then expiry = Date.ParseExact(f(2), "yyyyMMdd", Globalization.CultureInfo.InvariantCulture)
+                custName = f(3)
+                If expiry <> Date.MinValue Then
+                    If Date.Today > expiry Then Return False
+                    If ClockRolledBack() Then Return False
+                End If
+                Return True
             Catch
                 Return False
             End Try
         End Function
 
-        ' แปลงจำนวนวันเป็นรหัสหมดอายุ (0 = ถาวร)
-        Public Function MakeExpiry(durationDays As Integer) As String
-            If durationDays <= 0 Then Return "PERM"
-            Return Date.Today.AddDays(durationDays).ToString("yyyyMMdd")
-        End Function
-
-        ' ออก License จาก Machine ID + รหัสหมดอายุ (สูตรเดียวกับ JetFlash_License.html)
-        Public Function Generate(machineId As String, expiryCode As String) As String
-            Dim mid = machineId.Trim().ToUpper()
-            Dim sig = HmacHex(SECRET, mid & "|" & expiryCode).Substring(0, 8)
-            Return expiryCode & "-" & sig
-        End Function
-
-        ' ข้อความวันหมดอายุของ License ที่ใช้อยู่
-        Public Function LicenseExpiry() As String
+        ' กันย้อนวันที่เครื่องเพื่อใช้ต่อหลังหมดอายุ
+        Private Function ClockRolledBack() As Boolean
             Try
-                If Not File.Exists(LicFile()) Then Return "-"
-                Dim lic = File.ReadAllText(LicFile()).Trim().ToUpper()
-                Dim i = lic.IndexOf("-"c)
-                If i <= 0 Then Return "-"
-                Dim expiryCode = lic.Substring(0, i)
-                If expiryCode = "PERM" Then Return "ถาวร"
-                If expiryCode.Length <> 8 Then Return "-"
-                Dim y = CInt(expiryCode.Substring(0, 4))
-                Dim mo = CInt(expiryCode.Substring(4, 2))
-                Dim da = CInt(expiryCode.Substring(6, 2))
-                Dim exp = New Date(y, mo, da)
-                Dim days = CInt(Math.Floor((exp - Date.Today).TotalDays))
-                If days < 0 Then Return "หมดอายุแล้ว (" & exp.ToString("dd/MM/yyyy") & ")"
-                Return "หมดอายุ " & exp.ToString("dd/MM/yyyy") & " (เหลือ " & days & " วัน)"
+                Dim today = Date.Today
+                Dim sf = SeenFile()
+                If File.Exists(sf) Then
+                    Dim last = Date.ParseExact(File.ReadAllText(sf).Trim(), "yyyyMMdd", Globalization.CultureInfo.InvariantCulture)
+                    If today < last.AddDays(-1) Then Return True
+                    If today > last Then File.WriteAllText(sf, today.ToString("yyyyMMdd"))
+                Else
+                    File.WriteAllText(sf, today.ToString("yyyyMMdd"))
+                End If
             Catch
-                Return "-"
             End Try
+            Return False
         End Function
+
+        Public Function Validate(key As String) As Boolean
+            Dim e As Date : Dim c As String = ""
+            Return ParseKey(key, e, c)
+        End Function
+
+        ' ตรวจแล้วบันทึกคีย์ลงเครื่อง (เปิดใช้งาน)
+        Public Function Activate(key As String) As Boolean
+            If Not Validate(key) Then Return False
+            Try : File.WriteAllText(LicFile(), StripWs(key)) : Catch : Return False
+            End Try
+            Return True
+        End Function
+
+        Public Sub RemoveLicense()
+            Try : If File.Exists(LicFile()) Then File.Delete(LicFile())
+            Catch
+            End Try
+        End Sub
 
         Public Function IsLicensed() As Boolean
             Try
@@ -724,90 +772,22 @@ Namespace Jet
             Catch : Return False
             End Try
         End Function
+
+        ' ข้อความสถานะ License ปัจจุบัน
+        Public Function LicenseExpiry() As String
+            Try
+                If Not File.Exists(LicFile()) Then Return "โหมดทดลอง (ยังไม่เปิดใช้งาน)"
+                Dim e As Date : Dim c As String = ""
+                If Not ParseKey(File.ReadAllText(LicFile()).Trim(), e, c) Then Return "โหมดทดลอง (คีย์ไม่ถูกต้อง/หมดอายุ)"
+                If e = Date.MinValue Then Return "ถาวร" & If(c = "", "", " · " & c)
+                Dim days = CInt(Math.Floor((e - Date.Today).TotalDays))
+                Return "ถึง " & e.ToString("dd/MM/yyyy") & " (เหลือ " & days & " วัน)"
+            Catch
+                Return "-"
+            End Try
+        End Function
     End Module
 
-    ' ===================== ตัวออก License (ในแอดมิน) =====================
-    Public Class LicenseGenForm
-        Inherits Form
-        Private txtMid, txtCust, txtOut As TextBox
-        Private cboDur As ComboBox
-        Private lstHist As ListBox
-        Private ReadOnly logFile As String = Path.Combine(Application.StartupPath, "licenses.log")
-
-        Public Sub New()
-            Me.Text = "ออก License ลูกค้า — Jet Flash" : Me.Size = New Size(480, 480)
-            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
-            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
-            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
-
-            Lbl("รหัสเครื่อง / Machine ID (ลูกค้าส่งมา)", 16)
-            txtMid = Field(38)
-            Lbl("ชื่อลูกค้า / ร้าน", 76)
-            txtCust = Field(98)
-            Lbl("อายุ License", 136)
-            cboDur = New ComboBox() : cboDur.Left = 18 : cboDur.Top = 158 : cboDur.Width = 440 : cboDur.DropDownStyle = ComboBoxStyle.DropDownList
-            cboDur.Items.AddRange(New Object() {"ถาวร", "30 วัน", "90 วัน", "180 วัน", "1 ปี"}) : cboDur.SelectedIndex = 0
-            cboDur.BackColor = Color.FromArgb(18, 28, 48) : cboDur.ForeColor = Color.White : Me.Controls.Add(cboDur)
-
-            Dim bGen = Btn("ออก License", 18, 196, 200, Color.FromArgb(30, 111, 224)) : AddHandler bGen.Click, AddressOf OnGen
-            Lbl("License (ส่งให้ลูกค้า)", 236)
-            txtOut = Field(258) : txtOut.ReadOnly = True : txtOut.Font = New Font("Consolas", 11, FontStyle.Bold)
-            Dim bCopy = Btn("คัดลอก", 18, 296, 120, Color.FromArgb(53, 160, 95)) : AddHandler bCopy.Click, AddressOf OnCopy
-
-            Lbl("ประวัติที่ออกในเครื่องนี้", 334)
-            lstHist = New ListBox() : lstHist.Left = 18 : lstHist.Top = 356 : lstHist.Width = 440 : lstHist.Height = 78
-            lstHist.BackColor = Color.FromArgb(10, 16, 30) : lstHist.ForeColor = Color.FromArgb(150, 185, 220) : lstHist.BorderStyle = BorderStyle.FixedSingle : lstHist.Font = New Font("Consolas", 8)
-            Me.Controls.Add(lstHist)
-            LoadHist()
-        End Sub
-
-        Private Sub Lbl(t As String, y As Integer)
-            Dim l As New Label() : l.Text = t : l.Left = 18 : l.Top = y : l.Width = 440 : l.ForeColor = Color.FromArgb(150, 185, 220) : Me.Controls.Add(l)
-        End Sub
-        Private Function Field(y As Integer) As TextBox
-            Dim t As New TextBox() : t.Left = 18 : t.Top = y : t.Width = 440 : t.BackColor = Color.FromArgb(18, 28, 48) : t.ForeColor = Color.White : t.BorderStyle = BorderStyle.FixedSingle
-            Me.Controls.Add(t) : Return t
-        End Function
-        Private Function Btn(t As String, x As Integer, y As Integer, w As Integer, c As Color) As Button
-            Dim b As New Button() : b.Text = t : b.SetBounds(x, y, w, 30) : b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0 : b.BackColor = c : b.ForeColor = Color.White : b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
-            Me.Controls.Add(b) : Return b
-        End Function
-
-        Private Function DurDays() As Integer
-            Select Case cboDur.SelectedIndex
-                Case 1 : Return 30
-                Case 2 : Return 90
-                Case 3 : Return 180
-                Case 4 : Return 365
-                Case Else : Return 0
-            End Select
-        End Function
-
-        Private Sub OnGen(s As Object, e As EventArgs)
-            Dim mid = txtMid.Text.Trim().ToUpper()
-            If mid = "" Then JfMsg.Show("ใส่รหัสเครื่องก่อน") : Return
-            Dim exp = Lic.MakeExpiry(DurDays())
-            Dim licKey = Lic.Generate(mid, exp)
-            txtOut.Text = licKey
-            Dim line = Date.Now.ToString("yyyy-MM-dd") & "  " & mid & "  " & If(txtCust.Text.Trim() = "", "-", txtCust.Text.Trim()) & "  " & cboDur.Text & "  -> " & licKey
-            Try : File.AppendAllText(logFile, line & vbCrLf) : Catch : End Try
-            lstHist.Items.Insert(0, line)
-        End Sub
-        Private Sub OnCopy(s As Object, e As EventArgs)
-            If txtOut.Text <> "" Then Clipboard.SetText(txtOut.Text)
-        End Sub
-        Private Sub LoadHist()
-            Try
-                If File.Exists(logFile) Then
-                    Dim lines = File.ReadAllLines(logFile)
-                    For i = lines.Length - 1 To 0 Step -1
-                        If lines(i).Trim() <> "" Then lstHist.Items.Add(lines(i))
-                    Next
-                End If
-            Catch
-            End Try
-        End Sub
-    End Class
 
     ' ===================== ค่าตั้งค่าร้าน (บันทึกลงไฟล์) =====================
     Public Module Config
@@ -841,95 +821,64 @@ Namespace Jet
         End Sub
     End Module
 
-    ' ===================== เมนูแอดมิน =====================
-    Public Class AdminForm
-        Inherits Form
-        Private txtShop, txtLine, txtPhone, txtPass As TextBox
-        Public Sub New()
-            Me.Text = "Jet Flash — เมนูแอดมิน" : Me.Size = New Size(470, 440)
-            Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
-            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
-            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
 
-            Lbl("ข้อมูลร้าน (ลูกค้าเห็นในปุ่มติดต่อร้าน)", 18, 14, True)
-            txtShop = Field("ชื่อร้าน", 44, Config.GetVal("SHOP", "เปรียว จูนเนอร์"))
-            txtLine = Field("LINE ID", 84, Config.GetVal("LINE", "Preawtuner"))
-            txtPhone = Field("เบอร์โทร", 124, Config.GetVal("PHONE", "0870656088"))
-
-            Lbl("ความปลอดภัย", 18, 170, True)
-            txtPass = Field("ตั้งรหัสแอดมินใหม่ (เว้นว่าง=ไม่เปลี่ยน)", 196, "")
-            txtPass.UseSystemPasswordChar = True
-
-            Dim bSave = NiceBtn("บันทึก", 150, 238, 160, Color.FromArgb(30, 111, 224))
-            AddHandler bSave.Click, AddressOf OnSave
-
-            Lbl("เมนูเพิ่มเติม (เวอร์ชันถัดไป)", 18, 290, True)
-            Dim bLic = NiceBtn("ออกคีย์ License ลูกค้า", 18, 316, 200, Color.FromArgb(30, 111, 224))
-            AddHandler bLic.Click, AddressOf OnGenLicense
-            PlaceholderBtn("จัดการไฟล์ลูกค้า (Ori/จูน)", 240, 316)
-            PlaceholderBtn("ออกเวอร์ชันอัปเดต (version.json)", 18, 352)
-            PlaceholderBtn("รายงาน/ประวัติการทำงาน", 240, 352)
-        End Sub
-
-        Private Sub Lbl(text As String, x As Integer, y As Integer, Optional head As Boolean = False)
-            Dim l As New Label() : l.Text = text : l.Left = x : l.Top = y : l.Width = 420 : l.BackColor = Color.Transparent
-            l.ForeColor = If(head, Color.FromArgb(120, 200, 255), Color.White)
-            If head Then l.Font = New Font("Segoe UI", 9, FontStyle.Bold)
-            Me.Controls.Add(l)
-        End Sub
-        Private Function Field(label As String, y As Integer, val As String) As TextBox
-            Dim l As New Label() : l.Text = label : l.Left = 18 : l.Top = y : l.Width = 230 : l.ForeColor = Color.FromArgb(150, 185, 220) : l.BackColor = Color.Transparent : Me.Controls.Add(l)
-            Dim t As New TextBox() : t.Left = 18 : t.Top = y + 18 : t.Width = 420 : t.Text = val
-            t.BackColor = Color.FromArgb(18, 28, 48) : t.ForeColor = Color.White : t.BorderStyle = BorderStyle.FixedSingle
-            Me.Controls.Add(t) : Return t
-        End Function
-        Private Function NiceBtn(text As String, x As Integer, y As Integer, w As Integer, c As Color) As Button
-            Dim b As New Button() : b.Text = text : b.SetBounds(x, y, w, 32) : b.FlatStyle = FlatStyle.Flat
-            b.FlatAppearance.BorderSize = 0 : b.BackColor = c : b.ForeColor = Color.White : b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
-            Me.Controls.Add(b) : Return b
-        End Function
-        Private Sub PlaceholderBtn(text As String, x As Integer, y As Integer)
-            Dim b = NiceBtn(text, x, y, 200, Color.FromArgb(30, 42, 66))
-            b.ForeColor = Color.FromArgb(120, 140, 170) : b.Enabled = False
-        End Sub
-
-        Private Sub OnGenLicense(s As Object, e As EventArgs)
-            Using f As New LicenseGenForm() : f.ShowDialog() : End Using
-        End Sub
-
-        Private Sub OnSave(s As Object, e As EventArgs)
-            Config.SetVal("SHOP", txtShop.Text.Trim())
-            Config.SetVal("LINE", txtLine.Text.Trim())
-            Config.SetVal("PHONE", txtPhone.Text.Trim())
-            If txtPass.Text.Trim() <> "" Then Config.SetVal("ADMINPASS", txtPass.Text.Trim())
-            Config.Save()
-            JfMsg.Show("บันทึกแล้ว")
-            Me.DialogResult = DialogResult.OK : Me.Close()
-        End Sub
-    End Class
-
+    ' ===================== หน้าต่าง License (จัดการ/เปิดใช้งาน) =====================
     Public Class LicenseForm
         Inherits Form
-        Private txt As TextBox
+        Private txtKey As TextBox
+        Private lblStat As Label
         Public Sub New()
-            Me.Text = "Jet Flash — License" : Me.Size = New Size(440, 220)
+            Me.Text = "Jet Flash — License" : Me.Size = New Size(560, 420)
             Me.StartPosition = FormStartPosition.CenterScreen : Me.BackColor = Color.FromArgb(13, 22, 40)
             Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
             Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
-            Dim l1 As New Label() : l1.ForeColor = Color.White : l1.Text = "เครื่องนี้ยังไม่ได้ลงทะเบียน" : l1.Left = 20 : l1.Top = 15 : l1.Width = 400 : Me.Controls.Add(l1)
-            Dim l2 As New Label() : l2.ForeColor = Color.FromArgb(143, 180, 214) : l2.Text = "Machine ID: " & Lic.MachineKey() & "   (ส่งให้ร้านเพื่อขอ License Key)" : l2.Left = 20 : l2.Top = 45 : l2.Width = 400 : Me.Controls.Add(l2)
-            Dim l3 As New Label() : l3.ForeColor = Color.White : l3.Text = "ใส่ License Key:" : l3.Left = 20 : l3.Top = 85 : l3.Width = 120 : Me.Controls.Add(l3)
-            txt = New TextBox() : txt.Left = 140 : txt.Top = 82 : txt.Width = 250 : Me.Controls.Add(txt)
-            Dim b As New Button() : b.Text = "เปิดใช้งาน" : b.Left = 140 : b.Top = 120 : b.Width = 120 : b.BackColor = Color.FromArgb(30, 111, 224) : b.ForeColor = Color.White
-            AddHandler b.Click, AddressOf OnOk : Me.Controls.Add(b)
+
+            Dim lt As New Label() : lt.Text = "License" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 15, FontStyle.Bold) : lt.Left = 20 : lt.Top = 14 : lt.Width = 500 : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+
+            Dim l1 As New Label() : l1.ForeColor = Color.FromArgb(150, 185, 220) : l1.Text = "1) ส่ง ""รหัสเครื่อง"" นี้ให้ร้าน (เปรียว จูนเนอร์)   2) ร้านออกคีย์ให้เฉพาะเครื่องนี้" : l1.Left = 20 : l1.Top = 52 : l1.Width = 520 : l1.BackColor = Color.Transparent : Me.Controls.Add(l1)
+
+            Dim idBox As New TextBox() : idBox.Text = Lic.MachineKey() : idBox.ReadOnly = True : idBox.Left = 20 : idBox.Top = 78 : idBox.Width = 400 : idBox.Font = New Font("Consolas", 15, FontStyle.Bold)
+            idBox.BackColor = Color.FromArgb(10, 16, 30) : idBox.ForeColor = Color.FromArgb(14, 200, 230) : idBox.BorderStyle = BorderStyle.FixedSingle : idBox.TextAlign = HorizontalAlignment.Center : Me.Controls.Add(idBox)
+            Dim bCopy As New Button() : bCopy.Text = "คัดลอกรหัสเครื่อง" : bCopy.SetBounds(428, 78, 110, 32) : bCopy.FlatStyle = FlatStyle.Flat : bCopy.FlatAppearance.BorderSize = 0 : bCopy.BackColor = Color.FromArgb(44, 72, 120) : bCopy.ForeColor = Color.White : Me.Controls.Add(bCopy)
+            AddHandler bCopy.Click, Sub(se As Object, ev As EventArgs)
+                                        Try : Clipboard.SetText(idBox.Text) : Catch : End Try
+                                    End Sub
+
+            Dim l3 As New Label() : l3.ForeColor = Color.White : l3.Text = "3) วางคีย์ที่ร้านส่งให้ แล้วกด ""เปิดใช้งาน""" : l3.Left = 20 : l3.Top = 124 : l3.Width = 520 : l3.BackColor = Color.Transparent : Me.Controls.Add(l3)
+            txtKey = New TextBox() : txtKey.Multiline = True : txtKey.ScrollBars = ScrollBars.Vertical : txtKey.Left = 20 : txtKey.Top = 148 : txtKey.Width = 518 : txtKey.Height = 110
+            txtKey.BackColor = Color.FromArgb(10, 16, 30) : txtKey.ForeColor = Color.FromArgb(200, 225, 255) : txtKey.BorderStyle = BorderStyle.FixedSingle : txtKey.Font = New Font("Consolas", 10) : Me.Controls.Add(txtKey)
+
+            Dim bPaste As New Button() : bPaste.Text = "วางคีย์" : bPaste.SetBounds(20, 268, 110, 36) : bPaste.FlatStyle = FlatStyle.Flat : bPaste.FlatAppearance.BorderSize = 0 : bPaste.BackColor = Color.FromArgb(60, 70, 100) : bPaste.ForeColor = Color.White : Me.Controls.Add(bPaste)
+            AddHandler bPaste.Click, Sub(se As Object, ev As EventArgs)
+                                         Try
+                                             If Clipboard.ContainsText() Then txtKey.Text = Clipboard.GetText()
+                                         Catch
+                                         End Try
+                                     End Sub
+            Dim bGo As New Button() : bGo.Text = "เปิดใช้งาน" : bGo.SetBounds(140, 268, 160, 36) : bGo.FlatStyle = FlatStyle.Flat : bGo.FlatAppearance.BorderSize = 0 : bGo.BackColor = Color.FromArgb(30, 111, 224) : bGo.ForeColor = Color.White : bGo.Font = New Font("Segoe UI", 10, FontStyle.Bold) : Me.Controls.Add(bGo)
+            AddHandler bGo.Click, AddressOf OnActivate
+            Dim bClose As New Button() : bClose.Text = "ปิด" : bClose.SetBounds(428, 268, 110, 36) : bClose.FlatStyle = FlatStyle.Flat : bClose.FlatAppearance.BorderSize = 0 : bClose.BackColor = Color.FromArgb(44, 52, 72) : bClose.ForeColor = Color.White : Me.Controls.Add(bClose)
+            AddHandler bClose.Click, Sub(se As Object, ev As EventArgs) Me.Close()
+
+            lblStat = New Label() : lblStat.Left = 20 : lblStat.Top = 318 : lblStat.Width = 518 : lblStat.Height = 48 : lblStat.BackColor = Color.Transparent : lblStat.Font = New Font("Segoe UI", 10, FontStyle.Bold)
+            Me.Controls.Add(lblStat)
+            RefreshStat()
         End Sub
-        Private Sub OnOk(s As Object, e As EventArgs)
-            Dim key = txt.Text.Trim()
-            If Lic.Validate(key) Then
-                Try : File.WriteAllText(Lic.LicFile(), key) : Catch : End Try
-                Me.DialogResult = DialogResult.OK : Me.Close()
+
+        Private Sub RefreshStat()
+            If Lic.IsLicensed() Then
+                lblStat.ForeColor = Color.FromArgb(120, 230, 160) : lblStat.Text = "สถานะ: เปิดใช้งานแล้ว · " & Lic.LicenseExpiry()
             Else
-                JfMsg.Show("License Key ไม่ถูกต้อง หรือหมดอายุ")
+                lblStat.ForeColor = Color.FromArgb(230, 180, 80) : lblStat.Text = "สถานะ: โหมดทดลอง (ดูด/อัดไฟล์ถูกล็อก)"
+            End If
+        End Sub
+
+        Private Sub OnActivate(s As Object, e As EventArgs)
+            If Lic.Activate(txtKey.Text) Then
+                JfMsg.Show("เปิดใช้งานสำเร็จ" & vbCrLf & Lic.LicenseExpiry(), "License", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                RefreshStat()
+            Else
+                JfMsg.Show("คีย์ไม่ถูกต้อง / ไม่ใช่ของเครื่องนี้ / หมดอายุ", "License", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End If
         End Sub
     End Class
@@ -1001,7 +950,6 @@ Namespace Jet
             NiceButton("ลบ DTC", 456, 180, 92, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
             NiceButton("ดูดไฟล์", 554, 180, 108, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
             NiceButton("อัดไฟล์", 668, 180, 108, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
-            NiceButton("ตั้งค่าแฟลช", 782, 180, 110, AddressOf OnFlashCfg, Color.FromArgb(120, 90, 30))
 
             NiceButton("เปิดไฟล์", 346, 222, 120, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
             NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
@@ -1030,10 +978,8 @@ Namespace Jet
             lblLic = New Label() : lblLic.Left = 420 : lblLic.Top = 626 : lblLic.Width = 270 : lblLic.Height = 20
             lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight
             lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
-            Dim bContact = NiceButton("ติดต่อร้าน", 700, 620, 120, AddressOf OnContact, Color.FromArgb(30, 111, 224))
-            bContact.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
-            Dim bAdmin = NiceButton("แอดมิน", 828, 620, 110, AddressOf OnAdmin, Color.FromArgb(60, 70, 100))
-            bAdmin.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+            Dim bSettings = NiceButton("ตั้งค่า", 818, 620, 120, AddressOf OnSettings, Color.FromArgb(30, 111, 224))
+            bSettings.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
             RefreshStatus()
 
             vtmr = New Timer() : vtmr.Interval = 2000 : AddHandler vtmr.Tick, AddressOf OnVTick : vtmr.Start()
@@ -1344,19 +1290,39 @@ Namespace Jet
             lblLic.Text = "License: " & Lic.LicenseExpiry()
         End Sub
 
+        ' ----- เมนูตั้งค่า (ติดต่อร้าน / License) -----
+        Private Sub OnSettings(s As Object, e As EventArgs)
+            Dim choice As String = ""
+            Dim f As New Form() : f.Text = "ตั้งค่า" : f.Size = New Size(300, 250)
+            f.StartPosition = FormStartPosition.CenterParent : f.BackColor = Color.FromArgb(13, 22, 40)
+            f.FormBorderStyle = FormBorderStyle.FixedDialog : f.MaximizeBox = False : f.MinimizeBox = False
+            Try : f.Icon = LogoRes.AppIcon() : Catch : End Try
+            Dim addB = Sub(cap As String, by As Integer, col As Color, id As String)
+                           Dim b As New Button() : b.Text = cap : b.SetBounds(30, by, 230, 42)
+                           b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0 : b.BackColor = col : b.ForeColor = Color.White
+                           b.Font = New Font("Segoe UI", 10, FontStyle.Bold)
+                           AddHandler b.Click, Sub(se As Object, ev As EventArgs)
+                                                   choice = id : f.Close()
+                                               End Sub
+                           f.Controls.Add(b)
+                       End Sub
+            addB("ติดต่อร้าน", 22, Color.FromArgb(30, 111, 224), "contact")
+            addB("License", 74, Color.FromArgb(53, 160, 95), "license")
+            addB("ปิด", 144, Color.FromArgb(44, 52, 72), "")
+            f.ShowDialog()
+            Select Case choice
+                Case "contact" : OnContact(Nothing, EventArgs.Empty)
+                Case "license"
+                    Using lf As New LicenseForm() : lf.ShowDialog() : End Using
+                    RefreshStatus()
+            End Select
+        End Sub
+
         Private Sub OnContact(s As Object, e As EventArgs)
             JfMsg.Show("ติดต่อ " & Config.GetVal("SHOP", AppInfo.SHOP) & vbCrLf & vbCrLf &
                 "LINE: " & Config.GetVal("LINE", "Preawtuner") & vbCrLf &
                 "โทร: " & Config.GetVal("PHONE", "0870656088") & vbCrLf & vbCrLf &
                 "License: " & Lic.LicenseExpiry(), "ติดต่อร้าน", MessageBoxButtons.OK, MessageBoxIcon.Information)
-        End Sub
-
-        Private Sub OnAdmin(s As Object, e As EventArgs)
-            Dim p = Microsoft.VisualBasic.Interaction.InputBox("ใส่รหัสแอดมิน", "เมนูแอดมิน", "")
-            If p = "" Then Return
-            If p <> Config.GetVal("ADMINPASS", "admin") Then JfMsg.Show("รหัสแอดมินไม่ถูกต้อง") : Return
-            Using af As New AdminForm() : af.ShowDialog() : End Using
-            RefreshStatus()
         End Sub
 
         Private Sub OnVTick(s As Object, e As EventArgs)
@@ -1622,7 +1588,18 @@ Namespace Jet
         End Function
 
         ' ----- อ่าน flash (RequestUpload 35 -> TransferData 36 loop) -----
+        ' ถ้ายังไม่เปิดใช้งาน License -> เตือนและเปิดหน้า License (คืน False ให้หยุด)
+        Private Function RequireLicense() As Boolean
+            If Lic.IsLicensed() Then Return True
+            If JfMsg.Show("โหมดทดลอง — ดูด/อัดไฟล์ถูกล็อก" & vbCrLf & "เปิดใช้งาน License ตอนนี้หรือไม่? (ตั้งค่า → License)", "License", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes Then
+                Using lf As New LicenseForm() : lf.ShowDialog() : End Using
+                RefreshStatus()
+            End If
+            Return Lic.IsLicensed()
+        End Function
+
         Private Sub OnReadFlash(s As Object, e As EventArgs)
+            If Not RequireLicense() Then Return
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
             Dim nAddr = flashAlfid And &HF : Dim nSize = (flashAlfid >> 4) And &HF
             Try
@@ -1662,6 +1639,7 @@ Namespace Jet
 
         ' ----- เขียน flash: pre-prog -> prog session -> security -> erase -> download -> transfer -> exit -> check -> reset -----
         Private Sub OnWriteFlash(s As Object, e As EventArgs)
+            If Not RequireLicense() Then Return
             If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
             Dim od As New OpenFileDialog() : od.Filter = "ECU bin (*.bin)|*.bin;*.*"
             If od.ShowDialog() <> DialogResult.OK Then Return
@@ -1813,11 +1791,7 @@ Namespace Jet
             Try
                 Application.EnableVisualStyles()
                 Using sp As New SplashForm() : sp.ShowDialog() : End Using
-                If Not Lic.IsLicensed() Then
-                    Using lf As New LicenseForm()
-                        If lf.ShowDialog() <> DialogResult.OK Then Return
-                    End Using
-                End If
+                ' ไม่ล็อกการเปิดโปรแกรม: เข้าได้ในโหมดทดลอง (ดูด/อัดถูกล็อกจนกว่าจะเปิด License ที่ ตั้งค่า -> License)
                 Application.Run(New MainForm())
             Catch ex As Exception
                 JfMsg.Show(ex.ToString(), "Jet Flash — Error")
