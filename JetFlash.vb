@@ -1424,7 +1424,11 @@ Namespace Jet
             Dim sb As New StringBuilder()
             For i = startIdx To b.Length - 1
                 Dim c = b(i)
-                If c >= 32 AndAlso c < 127 Then sb.Append(Chr(c)) ElseIf c <> 0 Then sb.Append("."c)
+                If c >= 32 AndAlso c < 127 Then
+                    sb.Append(Chr(c))
+                ElseIf c <> 0 Then
+                    sb.Append("."c)
+                End If
             Next
             Return sb.ToString().Trim()
         End Function
