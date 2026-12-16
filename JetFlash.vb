@@ -460,47 +460,83 @@ Namespace Jet
         Private ReadOnly fname As String
         Private ReadOnly dev As J2534Device
         Private ReadOnly modelLabel As String
-        Private txtProfile As TextBox
+        Private txtDef As TextBox
         Private txtLog As TextBox
         Private cboSw As ComboBox
+
+        Private Class TuneField
+            Public Key As String
+            Public Title As String
+            Public IsPct As Boolean
+            Public Chk As CheckBox
+            Public Num As NumericUpDown
+        End Class
+        Private ReadOnly fields As New List(Of TuneField)()
 
         Public Sub New(fileBuf As Byte(), fileName As String, device As J2534Device, model As String)
             buf = fileBuf
             backup = CType(fileBuf.Clone(), Byte())
             fname = fileName : dev = device : modelLabel = model
-            Me.Text = "จูนไฟล์ (Remap Tuning)" : Me.Size = New Size(720, 580)
+            Me.Text = "จูนไฟล์ (Remap Tuning)" : Me.Size = New Size(760, 730)
             Me.StartPosition = FormStartPosition.CenterParent : Me.BackColor = Color.FromArgb(13, 22, 40)
             Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
             Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
 
-            Dim lt As New Label() : lt.Text = "จูนไฟล์ด้วยโปรไฟล์ของร้าน" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(16, 10, 500, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
-            Dim lw As New Label() : lw.Text = "⚠️ สูตรเป็นของร้าน — ใส่ address/ค่าที่ถูกของรุ่นนั้น · ไฟล์ Ori ถูกสำรองไว้แล้ว กดคืนค่าได้" : lw.ForeColor = Color.FromArgb(230, 170, 70) : lw.SetBounds(18, 40, 680, 18) : lw.BackColor = Color.Transparent : Me.Controls.Add(lw)
-            Dim lf As New Label() : lf.Text = "รุ่นรถ: " & modelLabel & "   ·   ไฟล์: " & Path.GetFileName(fname) & " (" & buf.Length.ToString("N0") & " bytes)" : lf.ForeColor = Color.FromArgb(150, 185, 220) : lf.SetBounds(18, 60, 680, 18) : lf.BackColor = Color.Transparent : Me.Controls.Add(lf)
+            Lbl("จูนไฟล์ ECU", 16, 10, 500, Color.FromArgb(120, 200, 255), 14, True)
+            Lbl("⚠️ ใช้นิยามแมพของร้านที่ตรงกับ Software Number · ทุกครั้งจะจูนจากไฟล์ Ori (ไม่ทับซ้อน) · กดคืนค่าได้", 18, 40, 720, Color.FromArgb(230, 170, 70), 9, False)
+            Lbl("รุ่นรถ: " & modelLabel & "   ·   ไฟล์: " & Path.GetFileName(fname) & " (" & buf.Length.ToString("N0") & " bytes)", 18, 60, 720, Color.FromArgb(150, 185, 220), 9, False)
 
             ' ----- Software Number -----
-            Dim ls As New Label() : ls.Text = "Software Number:" : ls.ForeColor = Color.FromArgb(150, 185, 220) : ls.SetBounds(18, 86, 120, 22) : ls.BackColor = Color.Transparent : Me.Controls.Add(ls)
-            cboSw = New ComboBox() : cboSw.DropDownStyle = ComboBoxStyle.DropDownList : cboSw.SetBounds(140, 84, 330, 26) : cboSw.FlatStyle = FlatStyle.Flat : cboSw.BackColor = Color.FromArgb(10, 16, 30) : cboSw.ForeColor = Color.White : Me.Controls.Add(cboSw)
-            MkBtn("คัดลอก", 476, 83, 96, Color.FromArgb(44, 72, 120), AddressOf OnCopySw)
-            MkBtn("ดึงจากกล่อง", 578, 83, 120, Color.FromArgb(14, 155, 214), AddressOf OnReadEcu)
+            Lbl("Software Number:", 18, 88, 120, Color.FromArgb(150, 185, 220), 9, False)
+            cboSw = New ComboBox() : cboSw.DropDownStyle = ComboBoxStyle.DropDownList : cboSw.SetBounds(140, 84, 360, 26) : cboSw.FlatStyle = FlatStyle.Flat : cboSw.BackColor = Color.FromArgb(10, 16, 30) : cboSw.ForeColor = Color.White : Me.Controls.Add(cboSw)
+            AddHandler cboSw.SelectedIndexChanged, AddressOf OnSwChanged
+            MkBtn("คัดลอก", 506, 83, 96, Color.FromArgb(44, 72, 120), AddressOf OnCopySw)
+            MkBtn("ดึงจากกล่อง", 608, 83, 120, Color.FromArgb(14, 155, 214), AddressOf OnReadEcu)
 
-            Dim lh As New Label() : lh.Text = "โปรไฟล์ (1 บรรทัด = 1 แมพ):  ชื่อ|addr(hex)|ชนิด|การปรับ|ค่า      ชนิด: u8 u16le u16be u32le u32be · การปรับ: set add sub mul pct" : lh.ForeColor = Color.FromArgb(120, 150, 185) : lh.SetBounds(18, 120, 680, 18) : lh.BackColor = Color.Transparent : Me.Controls.Add(lh)
-            txtProfile = New TextBox() : txtProfile.Multiline = True : txtProfile.ScrollBars = ScrollBars.Both : txtProfile.WordWrap = False
-            txtProfile.SetBounds(18, 142, 680, 130) : txtProfile.BackColor = Color.FromArgb(10, 16, 30) : txtProfile.ForeColor = Color.FromArgb(200, 225, 255) : txtProfile.BorderStyle = BorderStyle.FixedSingle : txtProfile.Font = New Font("Consolas", 10)
-            txtProfile.Text = "# ตัวอย่าง (ต้องแก้ address/ค่าให้ตรงรุ่นจริงก่อนใช้):" & vbCrLf & "# Boost limit|1A2C0|u16be|pct|+5" & vbCrLf & "# Rev limit|1B340|u16le|set|6500"
-            Me.Controls.Add(txtProfile)
+            ' ----- ฟอร์มค่าจูน -----
+            Lbl("ค่าจูน (ติ๊กรายการที่จะปรับ)", 18, 124, 400, Color.FromArgb(120, 200, 255), 11, True)
+            AddField("IDLE", "รอบเดินเบา", "rpm", False, 500, 1500, 750, 24, 152)
+            AddField("REV", "ตัดรอบเครื่อง", "rpm", False, 3000, 7500, 4500, 24, 186)
+            AddField("CRP", "แรงดันราง (CRP)", "%", True, -30, 30, 0, 24, 220)
+            AddField("INJ", "ปริมาณฉีด (INJ)", "%", True, -30, 30, 0, 24, 254)
+            AddField("THR", "คันเร่ง (Throttle)", "%", True, -30, 30, 0, 384, 152)
+            AddField("TRQ", "ลิมิตแรงบิด (Torque)", "%", True, -30, 30, 0, 384, 186)
+            AddField("BOOST", "บูสต์ (Boost)", "%", True, -30, 30, 0, 384, 220)
 
-            Dim y = 282
-            MkBtn("โหลดโปรไฟล์", 18, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnLoadProf)
-            MkBtn("บันทึกโปรไฟล์", 176, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnSaveProf)
-            MkBtn("ใช้สูตรจูน", 420, y, 140, Color.FromArgb(30, 111, 224), AddressOf OnApply)
-            MkBtn("คืนค่า Ori", 566, y, 132, Color.FromArgb(120, 70, 70), AddressOf OnRevert)
+            MkBtn("เริ่มจูน", 24, 298, 200, Color.FromArgb(30, 111, 224), AddressOf OnApply)
+            MkBtn("คืนค่า Ori", 232, 298, 150, Color.FromArgb(120, 70, 70), AddressOf OnRevert)
 
-            Dim ll As New Label() : ll.Text = "ผลการทำงาน:" : ll.ForeColor = Color.FromArgb(150, 185, 220) : ll.SetBounds(18, y + 44, 300, 18) : ll.BackColor = Color.Transparent : Me.Controls.Add(ll)
+            ' ----- นิยามแมพ (ช่าง) -----
+            Lbl("นิยามแมพของรุ่นนี้ (ช่าง):  KEY|addr(hex)|ชนิด|จำนวนช่อง|สเกล     KEY: IDLE REV CRP INJ THR TRQ BOOST · ชนิด: u8 u16le u16be u32le u32be", 18, 344, 720, Color.FromArgb(120, 150, 185), 8, False)
+            txtDef = New TextBox() : txtDef.Multiline = True : txtDef.ScrollBars = ScrollBars.Both : txtDef.WordWrap = False
+            txtDef.SetBounds(18, 364, 710, 104) : txtDef.BackColor = Color.FromArgb(10, 16, 30) : txtDef.ForeColor = Color.FromArgb(200, 225, 255) : txtDef.BorderStyle = BorderStyle.FixedSingle : txtDef.Font = New Font("Consolas", 10)
+            txtDef.Text = "# ตัวอย่าง (ต้องใส่ address จริงของ SW นี้ก่อนใช้):" & vbCrLf & "# INJ|1A2C0|u16be|256|1" & vbCrLf & "# REV|1B340|u16le|1|1"
+            Me.Controls.Add(txtDef)
+            MkBtn("โหลดนิยาม", 18, 474, 140, Color.FromArgb(44, 72, 120), AddressOf OnLoadDef)
+            MkBtn("บันทึกนิยาม (ตาม SW)", 164, 474, 190, Color.FromArgb(44, 72, 120), AddressOf OnSaveDef)
+
+            Lbl("ผลการทำงาน:", 18, 518, 300, Color.FromArgb(150, 185, 220), 9, False)
             txtLog = New TextBox() : txtLog.Multiline = True : txtLog.ReadOnly = True : txtLog.ScrollBars = ScrollBars.Both : txtLog.WordWrap = False
-            txtLog.SetBounds(18, y + 64, 680, 150) : txtLog.BackColor = Color.FromArgb(8, 14, 26) : txtLog.ForeColor = Color.FromArgb(120, 230, 160) : txtLog.BorderStyle = BorderStyle.FixedSingle : txtLog.Font = New Font("Consolas", 9)
+            txtLog.SetBounds(18, 538, 710, 136) : txtLog.BackColor = Color.FromArgb(8, 14, 26) : txtLog.ForeColor = Color.FromArgb(120, 230, 160) : txtLog.BorderStyle = BorderStyle.FixedSingle : txtLog.Font = New Font("Consolas", 9)
             Me.Controls.Add(txtLog)
 
             FillFromFile()
+        End Sub
+
+        Private Sub Lbl(t As String, x As Integer, y As Integer, w As Integer, col As Color, sz As Single, bold As Boolean)
+            Dim l As New Label() : l.Text = t : l.ForeColor = col : l.BackColor = Color.Transparent
+            l.Font = New Font("Segoe UI", sz, If(bold, FontStyle.Bold, FontStyle.Regular))
+            l.SetBounds(x, y, w, CInt(sz * 2.2F) + 4) : Me.Controls.Add(l)
+        End Sub
+
+        Private Sub AddField(key As String, title As String, unit As String, isPct As Boolean, mn As Integer, mx As Integer, dv As Integer, x As Integer, y As Integer)
+            Dim f As New TuneField() : f.Key = key : f.Title = title : f.IsPct = isPct
+            f.Chk = New CheckBox() : f.Chk.Text = title : f.Chk.ForeColor = Color.White : f.Chk.BackColor = Color.Transparent : f.Chk.Font = New Font("Segoe UI", 10) : f.Chk.SetBounds(x, y + 2, 186, 24) : Me.Controls.Add(f.Chk)
+            f.Num = New NumericUpDown() : f.Num.Minimum = mn : f.Num.Maximum = mx : f.Num.Value = dv
+            f.Num.SetBounds(x + 190, y, 90, 26) : f.Num.BackColor = Color.FromArgb(10, 16, 30) : f.Num.ForeColor = Color.White : f.Num.Font = New Font("Segoe UI", 10) : Me.Controls.Add(f.Num)
+            AddHandler f.Num.ValueChanged, Sub(o As Object, ev As EventArgs) f.Chk.Checked = True
+            Dim lu As New Label() : lu.Text = unit : lu.ForeColor = Color.FromArgb(150, 185, 220) : lu.BackColor = Color.Transparent : lu.SetBounds(x + 286, y + 5, 50, 20) : Me.Controls.Add(lu)
+            fields.Add(f)
         End Sub
 
         ' ดึง Software Number / ID จากไฟล์ที่เปิดอยู่
@@ -512,6 +548,44 @@ Namespace Jet
                 If cboSw.Items.Count > 0 Then cboSw.SelectedIndex = 0
             Catch
             End Try
+        End Sub
+
+        Private Shared Function TunesDir() As String
+            Dim d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JetFlash", "tunes")
+            Try : Directory.CreateDirectory(d) : Catch : End Try
+            Return d
+        End Function
+        Private Function SwKey() As String
+            If cboSw.SelectedItem Is Nothing Then Return ""
+            Dim t = CStr(cboSw.SelectedItem)
+            Dim i = t.LastIndexOf(": ")
+            If i >= 0 Then
+                t = t.Substring(i + 2)
+            Else
+                Dim j = t.IndexOf("] ")
+                If j >= 0 Then t = t.Substring(j + 2)
+            End If
+            Dim sb As New StringBuilder()
+            For Each c In t.Trim()
+                If Char.IsLetterOrDigit(c) OrElse c = "-"c OrElse c = "_"c Then sb.Append(c)
+            Next
+            Return sb.ToString()
+        End Function
+        ' เลือก SW แล้วหานิยามแมพของร้านอัตโนมัติ (tunes\<SW>.jtune)
+        Private Sub OnSwChanged(s As Object, e As EventArgs)
+            Dim k = SwKey()
+            If k = "" Then Return
+            Dim p = Path.Combine(TunesDir(), k & ".jtune")
+            If File.Exists(p) Then
+                Try
+                    txtDef.Text = File.ReadAllText(p, Encoding.UTF8)
+                    Lg("โหลดนิยามแมพอัตโนมัติ: " & k & ".jtune")
+                Catch ex As Exception
+                    Lg("โหลดนิยามไม่ได้: " & ex.Message)
+                End Try
+            Else
+                Lg("ยังไม่มีนิยามแมพของ SW " & k & " (ใส่เองแล้วกด 'บันทึกนิยาม')")
+            End If
         End Sub
 
         Private Sub OnCopySw(s As Object, e As EventArgs)
@@ -609,42 +683,55 @@ Namespace Jet
 
         Private Sub OnApply(s As Object, e As EventArgs)
             txtLog.Clear()
-            Dim lines = txtProfile.Text.Replace(vbCr, "").Split(CChar(vbLf))
-            Dim n = 0
-            For Each raw In lines
+            ' จูนจากไฟล์ Ori ทุกครั้ง — กดซ้ำไม่ทับซ้อน
+            Array.Copy(backup, buf, buf.Length)
+            Dim defs As New List(Of String())()
+            For Each raw In txtDef.Text.Replace(vbCr, "").Split(CChar(vbLf))
                 Dim line = raw.Trim()
                 If line = "" OrElse line.StartsWith("#") Then Continue For
                 Dim f = line.Split("|"c)
-                If f.Length < 5 Then Lg("ข้าม (รูปแบบผิด): " & line) : Continue For
-                Dim nm = f(0).Trim()
-                Dim addr As Integer
-                If Not Integer.TryParse(f(1).Trim().Replace("0x", "").Replace("0X", ""), Globalization.NumberStyles.HexNumber, Nothing, addr) Then Lg("ข้าม (addr ผิด): " & line) : Continue For
-                Dim typ = f(2).Trim().ToLower()
-                Dim op = f(3).Trim().ToLower()
-                Dim val As Double
-                If Not Double.TryParse(f(4).Trim(), val) Then Lg("ข้าม (ค่าผิด): " & line) : Continue For
-                Dim sz = TypeSize(typ)
-                If sz = 0 Then Lg("ข้าม (ชนิดผิด): " & line) : Continue For
-                If addr < 0 OrElse addr + sz > buf.Length Then Lg("ข้าม (address เกินไฟล์): " & line) : Continue For
-                Dim cur = ReadVal(addr, typ)
-                Dim nv As Double
-                Select Case op
-                    Case "set" : nv = val
-                    Case "add" : nv = cur + val
-                    Case "sub" : nv = cur - val
-                    Case "mul" : nv = cur * val
-                    Case "pct" : nv = cur * (1.0 + val / 100.0)
-                    Case Else : Lg("ข้าม (op ผิด): " & line) : Continue For
-                End Select
-                Dim final = CLng(Math.Round(nv))
-                If final < 0 Then final = 0
-                If final > TypeMax(typ) Then final = TypeMax(typ)
-                WriteVal(addr, typ, final)
-                Lg(nm & " @" & addr.ToString("X") & " [" & typ & " " & op & " " & f(4).Trim() & "]  " & cur & " -> " & final)
-                n += 1
+                If f.Length < 3 Then Lg("ข้ามนิยาม (รูปแบบผิด): " & line) : Continue For
+                defs.Add(f)
             Next
-            Lg("--- ใช้สูตรแล้ว " & n & " แมพ · กลับไปกด 'บันทึกไฟล์' + 'ซ่อม Checksum' ---")
-            If n > 0 Then Hist.Add("จูนไฟล์ " & n & " แมพ @ " & Path.GetFileName(fname))
+            Dim total = 0
+            For Each fld In fields
+                If Not fld.Chk.Checked Then Continue For
+                Dim v = CDbl(fld.Num.Value)
+                If fld.IsPct AndAlso v = 0 Then Continue For
+                Dim found = False
+                For Each d In defs
+                    If d(0).Trim().ToUpper() <> fld.Key Then Continue For
+                    found = True
+                    Dim addr As Integer
+                    If Not Integer.TryParse(d(1).Trim().Replace("0x", "").Replace("0X", ""), Globalization.NumberStyles.HexNumber, Nothing, addr) Then Lg(fld.Title & ": address ผิด") : Continue For
+                    Dim typ = d(2).Trim().ToLower()
+                    Dim sz = TypeSize(typ)
+                    If sz = 0 Then Lg(fld.Title & ": ชนิดผิด " & typ) : Continue For
+                    Dim cnt = 1
+                    If d.Length > 3 Then Integer.TryParse(d(3).Trim(), cnt)
+                    If cnt < 1 Then cnt = 1
+                    Dim scale = 1.0
+                    If d.Length > 4 Then Double.TryParse(d(4).Trim(), scale)
+                    If scale = 0 Then scale = 1.0
+                    If addr < 0 OrElse addr + sz * cnt > buf.Length Then Lg(fld.Title & ": address เกินไฟล์") : Continue For
+                    Dim first0 As Long = -1, first1 As Long = -1
+                    For i = 0 To cnt - 1
+                        Dim a = addr + i * sz
+                        Dim cur = ReadVal(a, typ)
+                        Dim nv As Double = If(fld.IsPct, cur * (1.0 + v / 100.0), v * scale)
+                        Dim fin = CLng(Math.Round(nv))
+                        If fin < 0 Then fin = 0
+                        If fin > TypeMax(typ) Then fin = TypeMax(typ)
+                        WriteVal(a, typ, fin)
+                        If i = 0 Then first0 = cur : first1 = fin
+                    Next
+                    Lg(fld.Title & " @" & addr.ToString("X") & " x" & cnt & " (" & typ & ")  " & first0 & " -> " & first1 & If(fld.IsPct, "  [" & v.ToString("+0;-0") & "%]", ""))
+                    total += cnt
+                Next
+                If Not found Then Lg(fld.Title & ": ยังไม่มีนิยามแมพ (KEY " & fld.Key & ") — ข้าม")
+            Next
+            Lg("--- จูนเสร็จ " & total & " ช่อง · กลับไปกด 'ซ่อม Checksum' แล้ว 'บันทึกไฟล์' ---")
+            If total > 0 Then Hist.Add("จูนไฟล์ " & total & " ช่อง @ " & Path.GetFileName(fname))
         End Sub
 
         Private Sub OnRevert(s As Object, e As EventArgs)
@@ -652,17 +739,19 @@ Namespace Jet
             txtLog.Clear() : Lg("คืนค่า Ori กลับแล้ว (ไฟล์ในโปรแกรมกลับเป็นต้นฉบับ)")
         End Sub
 
-        Private Sub OnLoadProf(s As Object, e As EventArgs)
-            Dim d As New OpenFileDialog() : d.Filter = "Tune profile (*.jtune;*.txt)|*.jtune;*.txt|ทุกไฟล์|*.*"
+        Private Sub OnLoadDef(s As Object, e As EventArgs)
+            Dim d As New OpenFileDialog() : d.Filter = "Tune map (*.jtune;*.txt)|*.jtune;*.txt|ทุกไฟล์|*.*" : d.InitialDirectory = TunesDir()
             If d.ShowDialog() = DialogResult.OK Then
-                Try : txtProfile.Text = File.ReadAllText(d.FileName, Encoding.UTF8) : Catch ex As Exception : Lg("โหลดไม่ได้: " & ex.Message)
+                Try : txtDef.Text = File.ReadAllText(d.FileName, Encoding.UTF8) : Lg("โหลดนิยาม: " & Path.GetFileName(d.FileName)) : Catch ex As Exception : Lg("โหลดไม่ได้: " & ex.Message)
                 End Try
             End If
         End Sub
-        Private Sub OnSaveProf(s As Object, e As EventArgs)
-            Dim d As New SaveFileDialog() : d.Filter = "Tune profile (*.jtune)|*.jtune" : d.FileName = "tune.jtune"
+        Private Sub OnSaveDef(s As Object, e As EventArgs)
+            Dim k = SwKey()
+            Dim d As New SaveFileDialog() : d.Filter = "Tune map (*.jtune)|*.jtune" : d.InitialDirectory = TunesDir()
+            d.FileName = If(k = "", "tune", k) & ".jtune"
             If d.ShowDialog() = DialogResult.OK Then
-                Try : File.WriteAllText(d.FileName, txtProfile.Text, Encoding.UTF8) : Lg("บันทึกโปรไฟล์: " & d.FileName) : Catch ex As Exception : Lg("บันทึกไม่ได้: " & ex.Message)
+                Try : File.WriteAllText(d.FileName, txtDef.Text, Encoding.UTF8) : Lg("บันทึกนิยาม: " & d.FileName) : Catch ex As Exception : Lg("บันทึกไม่ได้: " & ex.Message)
                 End Try
             End If
         End Sub
