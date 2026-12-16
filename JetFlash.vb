@@ -1225,6 +1225,15 @@ Namespace Jet
             MyBase.WndProc(m)
         End Sub
 
+        ' ให้หน้าต่าง borderless มีความสามารถ พับ/ขยาย/คืนค่า + ปุ่มใน taskbar (กันหายตอนกดพับ)
+        Protected Overrides ReadOnly Property CreateParams As CreateParams
+            Get
+                Dim cp = MyBase.CreateParams
+                cp.Style = cp.Style Or &H80000 Or &H20000 Or &H10000   ' WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+                Return cp
+            End Get
+        End Property
+
         Private Sub InitScaling()
             origSize = Me.ClientSize
             For Each c As Control In Me.Controls
@@ -1237,6 +1246,7 @@ Namespace Jet
         End Sub
 
         Private Sub OnResizeScale(s As Object, e As EventArgs)
+            If Me.WindowState = FormWindowState.Minimized Then Return
             If origSize.Width = 0 OrElse origSize.Height = 0 Then Return
             Dim sx = Me.ClientSize.Width / CSng(origSize.Width)
             Dim sy = Me.ClientSize.Height / CSng(origSize.Height)
