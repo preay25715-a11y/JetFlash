@@ -475,6 +475,21 @@ Namespace Jet
         Public Data As Byte()
     End Structure
 
+    <StructLayout(LayoutKind.Sequential)>
+    Public Structure POINTL
+        Public x As Integer
+        Public y As Integer
+    End Structure
+
+    <StructLayout(LayoutKind.Sequential)>
+    Public Structure MINMAXINFO
+        Public ptReserved As POINTL
+        Public ptMaxSize As POINTL
+        Public ptMaxPosition As POINTL
+        Public ptMinTrackSize As POINTL
+        Public ptMaxTrackSize As POINTL
+    End Structure
+
     Public Module Native
         <DllImport("kernel32.dll", CharSet:=CharSet.Ansi, SetLastError:=True)>
         Public Function LoadLibrary(path As String) As IntPtr
@@ -1083,7 +1098,6 @@ Namespace Jet
             Me.DoubleBuffered = True : Me.ResizeRedraw = True
             Me.MinimumSize = New Size(900, 580)
             Me.FormBorderStyle = FormBorderStyle.None          ' ใช้หัวหน้าต่าง UI ของเราเอง
-            Try : Me.MaximizedBounds = Screen.FromPoint(Me.Location).WorkingArea : Catch : End Try
             Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
 
             ' ----- ปุ่มหัวหน้าต่าง (ย่อ/ขยาย/ปิด) มุมบนขวา -----
@@ -1182,7 +1196,6 @@ Namespace Jet
         End Function
 
         Private Sub OnToggleMax(s As Object, e As EventArgs)
-            Try : Me.MaximizedBounds = Screen.FromControl(Me).WorkingArea : Catch : End Try
             If Me.WindowState = FormWindowState.Maximized Then
                 Me.WindowState = FormWindowState.Normal : btnMax.Text = "1"
             Else
@@ -1204,6 +1217,22 @@ Namespace Jet
 
         Protected Overrides Sub WndProc(ByRef m As Message)
             Const WM_NCHITTEST As Integer = &H84
+            Const WM_GETMINMAXINFO As Integer = &H24
+            If m.Msg = WM_GETMINMAXINFO Then
+                Try
+                    Dim mmi = CType(Marshal.PtrToStructure(m.LParam, GetType(MINMAXINFO)), MINMAXINFO)
+                    Dim scr = Screen.FromHandle(Me.Handle)
+                    mmi.ptMaxPosition.x = scr.WorkingArea.Left - scr.Bounds.Left
+                    mmi.ptMaxPosition.y = scr.WorkingArea.Top - scr.Bounds.Top
+                    mmi.ptMaxSize.x = scr.WorkingArea.Width
+                    mmi.ptMaxSize.y = scr.WorkingArea.Height
+                    mmi.ptMinTrackSize.x = Me.MinimumSize.Width
+                    mmi.ptMinTrackSize.y = Me.MinimumSize.Height
+                    Marshal.StructureToPtr(mmi, m.LParam, True)
+                Catch
+                End Try
+                Return
+            End If
             If m.Msg = WM_NCHITTEST AndAlso Me.WindowState = FormWindowState.Normal Then
                 Dim lp = m.LParam.ToInt32()
                 Dim gx = lp And &HFFFF : If gx > 32767 Then gx -= 65536
