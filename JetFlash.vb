@@ -458,38 +458,109 @@ Namespace Jet
         Private ReadOnly buf As Byte()
         Private ReadOnly backup As Byte()
         Private ReadOnly fname As String
+        Private ReadOnly dev As J2534Device
+        Private ReadOnly modelLabel As String
         Private txtProfile As TextBox
         Private txtLog As TextBox
+        Private cboSw As ComboBox
 
-        Public Sub New(fileBuf As Byte(), fileName As String)
+        Public Sub New(fileBuf As Byte(), fileName As String, device As J2534Device, model As String)
             buf = fileBuf
             backup = CType(fileBuf.Clone(), Byte())
-            fname = fileName
-            Me.Text = "จูนไฟล์ (Remap Tuning)" : Me.Size = New Size(720, 560)
+            fname = fileName : dev = device : modelLabel = model
+            Me.Text = "จูนไฟล์ (Remap Tuning)" : Me.Size = New Size(720, 580)
             Me.StartPosition = FormStartPosition.CenterParent : Me.BackColor = Color.FromArgb(13, 22, 40)
             Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
             Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
 
-            Dim lt As New Label() : lt.Text = "จูนไฟล์ด้วยโปรไฟล์ของร้าน" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(16, 12, 500, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
-            Dim lw As New Label() : lw.Text = "⚠️ สูตรเป็นของร้าน — ใส่ address/ค่าที่ถูกของรุ่นนั้น ใส่ผิดกล่อง/เครื่องเสียหายได้ · ไฟล์ Ori ถูกสำรองไว้แล้ว กดคืนค่าได้" : lw.ForeColor = Color.FromArgb(230, 170, 70) : lw.SetBounds(18, 44, 680, 20) : lw.BackColor = Color.Transparent : Me.Controls.Add(lw)
-            Dim lf As New Label() : lf.Text = "ไฟล์: " & Path.GetFileName(fname) & "  (" & buf.Length.ToString("N0") & " bytes)" : lf.ForeColor = Color.FromArgb(150, 185, 220) : lf.SetBounds(18, 66, 680, 18) : lf.BackColor = Color.Transparent : Me.Controls.Add(lf)
+            Dim lt As New Label() : lt.Text = "จูนไฟล์ด้วยโปรไฟล์ของร้าน" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(16, 10, 500, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+            Dim lw As New Label() : lw.Text = "⚠️ สูตรเป็นของร้าน — ใส่ address/ค่าที่ถูกของรุ่นนั้น · ไฟล์ Ori ถูกสำรองไว้แล้ว กดคืนค่าได้" : lw.ForeColor = Color.FromArgb(230, 170, 70) : lw.SetBounds(18, 40, 680, 18) : lw.BackColor = Color.Transparent : Me.Controls.Add(lw)
+            Dim lf As New Label() : lf.Text = "รุ่นรถ: " & modelLabel & "   ·   ไฟล์: " & Path.GetFileName(fname) & " (" & buf.Length.ToString("N0") & " bytes)" : lf.ForeColor = Color.FromArgb(150, 185, 220) : lf.SetBounds(18, 60, 680, 18) : lf.BackColor = Color.Transparent : Me.Controls.Add(lf)
 
-            Dim lh As New Label() : lh.Text = "โปรไฟล์ (1 บรรทัด = 1 แมพ):  ชื่อ|addr(hex)|ชนิด|การปรับ|ค่า      ชนิด: u8 u16le u16be u32le u32be · การปรับ: set add sub mul pct" : lh.ForeColor = Color.FromArgb(120, 150, 185) : lh.SetBounds(18, 90, 680, 18) : lh.BackColor = Color.Transparent : Me.Controls.Add(lh)
+            ' ----- Software Number -----
+            Dim ls As New Label() : ls.Text = "Software Number:" : ls.ForeColor = Color.FromArgb(150, 185, 220) : ls.SetBounds(18, 86, 120, 22) : ls.BackColor = Color.Transparent : Me.Controls.Add(ls)
+            cboSw = New ComboBox() : cboSw.DropDownStyle = ComboBoxStyle.DropDownList : cboSw.SetBounds(140, 84, 330, 26) : cboSw.FlatStyle = FlatStyle.Flat : cboSw.BackColor = Color.FromArgb(10, 16, 30) : cboSw.ForeColor = Color.White : Me.Controls.Add(cboSw)
+            MkBtn("คัดลอก", 476, 83, 96, Color.FromArgb(44, 72, 120), AddressOf OnCopySw)
+            MkBtn("ดึงจากกล่อง", 578, 83, 120, Color.FromArgb(14, 155, 214), AddressOf OnReadEcu)
+
+            Dim lh As New Label() : lh.Text = "โปรไฟล์ (1 บรรทัด = 1 แมพ):  ชื่อ|addr(hex)|ชนิด|การปรับ|ค่า      ชนิด: u8 u16le u16be u32le u32be · การปรับ: set add sub mul pct" : lh.ForeColor = Color.FromArgb(120, 150, 185) : lh.SetBounds(18, 120, 680, 18) : lh.BackColor = Color.Transparent : Me.Controls.Add(lh)
             txtProfile = New TextBox() : txtProfile.Multiline = True : txtProfile.ScrollBars = ScrollBars.Both : txtProfile.WordWrap = False
-            txtProfile.SetBounds(18, 112, 680, 150) : txtProfile.BackColor = Color.FromArgb(10, 16, 30) : txtProfile.ForeColor = Color.FromArgb(200, 225, 255) : txtProfile.BorderStyle = BorderStyle.FixedSingle : txtProfile.Font = New Font("Consolas", 10)
+            txtProfile.SetBounds(18, 142, 680, 130) : txtProfile.BackColor = Color.FromArgb(10, 16, 30) : txtProfile.ForeColor = Color.FromArgb(200, 225, 255) : txtProfile.BorderStyle = BorderStyle.FixedSingle : txtProfile.Font = New Font("Consolas", 10)
             txtProfile.Text = "# ตัวอย่าง (ต้องแก้ address/ค่าให้ตรงรุ่นจริงก่อนใช้):" & vbCrLf & "# Boost limit|1A2C0|u16be|pct|+5" & vbCrLf & "# Rev limit|1B340|u16le|set|6500"
             Me.Controls.Add(txtProfile)
 
-            Dim y = 272
+            Dim y = 282
             MkBtn("โหลดโปรไฟล์", 18, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnLoadProf)
             MkBtn("บันทึกโปรไฟล์", 176, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnSaveProf)
             MkBtn("ใช้สูตรจูน", 420, y, 140, Color.FromArgb(30, 111, 224), AddressOf OnApply)
             MkBtn("คืนค่า Ori", 566, y, 132, Color.FromArgb(120, 70, 70), AddressOf OnRevert)
 
-            Dim ll As New Label() : ll.Text = "ผลการใช้สูตร:" : ll.ForeColor = Color.FromArgb(150, 185, 220) : ll.SetBounds(18, y + 44, 300, 18) : ll.BackColor = Color.Transparent : Me.Controls.Add(ll)
+            Dim ll As New Label() : ll.Text = "ผลการทำงาน:" : ll.ForeColor = Color.FromArgb(150, 185, 220) : ll.SetBounds(18, y + 44, 300, 18) : ll.BackColor = Color.Transparent : Me.Controls.Add(ll)
             txtLog = New TextBox() : txtLog.Multiline = True : txtLog.ReadOnly = True : txtLog.ScrollBars = ScrollBars.Both : txtLog.WordWrap = False
-            txtLog.SetBounds(18, y + 64, 680, 140) : txtLog.BackColor = Color.FromArgb(8, 14, 26) : txtLog.ForeColor = Color.FromArgb(120, 230, 160) : txtLog.BorderStyle = BorderStyle.FixedSingle : txtLog.Font = New Font("Consolas", 9)
+            txtLog.SetBounds(18, y + 64, 680, 150) : txtLog.BackColor = Color.FromArgb(8, 14, 26) : txtLog.ForeColor = Color.FromArgb(120, 230, 160) : txtLog.BorderStyle = BorderStyle.FixedSingle : txtLog.Font = New Font("Consolas", 9)
             Me.Controls.Add(txtLog)
+
+            FillFromFile()
+        End Sub
+
+        ' ดึง Software Number / ID จากไฟล์ที่เปิดอยู่
+        Private Sub FillFromFile()
+            Try
+                For Each s In BinTools.ExtractIds(buf)
+                    cboSw.Items.Add("[ไฟล์] " & s)
+                Next
+                If cboSw.Items.Count > 0 Then cboSw.SelectedIndex = 0
+            Catch
+            End Try
+        End Sub
+
+        Private Sub OnCopySw(s As Object, e As EventArgs)
+            If cboSw.SelectedItem Is Nothing Then Return
+            Try : Clipboard.SetText(CStr(cboSw.SelectedItem)) : Catch : End Try
+        End Sub
+
+        ' อ่าน Software Number สดจากกล่อง (OBD mode09 + UDS 0x22) — ต้องเชื่อมต่อก่อน
+        Private Function Ask(req As Byte(), posByte As Byte, timeout As Integer) As Byte()
+            dev.SendCmd(req)
+            Dim deadline = Environment.TickCount + timeout
+            While Environment.TickCount < deadline
+                Dim b = dev.ReadResp(150UI)
+                If b Is Nothing OrElse b.Length = 0 Then Continue While
+                If b(0) = posByte Then Return b
+                If b(0) = &H7F Then
+                    If b.Length >= 3 AndAlso b(2) = &H78 Then deadline = Environment.TickCount + timeout : Continue While
+                    Return Nothing
+                End If
+            End While
+            Return Nothing
+        End Function
+        Private Function AsciiOf(b As Byte(), startIdx As Integer) As String
+            If b Is Nothing OrElse startIdx >= b.Length Then Return ""
+            Dim sb As New StringBuilder()
+            For i = startIdx To b.Length - 1
+                If b(i) >= 32 AndAlso b(i) < 127 Then sb.Append(ChrW(b(i)))
+            Next
+            Return sb.ToString().Trim()
+        End Function
+        Private Sub AddSw(label As String, v As String)
+            If v IsNot Nothing AndAlso v.Trim() <> "" Then cboSw.Items.Add("[กล่อง] " & label & ": " & v.Trim())
+        End Sub
+        Private Sub OnReadEcu(s As Object, e As EventArgs)
+            If dev Is Nothing OrElse Not dev.IsConnected Then Lg("ยังไม่ได้เชื่อมต่อกล่อง — ดึงได้เฉพาะจากไฟล์") : Return
+            Lg("กำลังดึงข้อมูลจากกล่อง...")
+            Dim before = cboSw.Items.Count
+            Try
+                Dim rv = Ask(New Byte() {&H9, &H2}, &H49, 1200) : If rv IsNot Nothing Then AddSw("VIN", AsciiOf(rv, 3))
+                Dim rc = Ask(New Byte() {&H9, &H4}, &H49, 1200) : If rc IsNot Nothing Then AddSw("Calibration ID", AsciiOf(rc, 3))
+                Dim r88 = Ask(New Byte() {&H22, &HF1, &H88}, &H62, 1000) : If r88 IsNot Nothing Then AddSw("ECU SW No (F188)", AsciiOf(r88, 3))
+                Dim r94 = Ask(New Byte() {&H22, &HF1, &H94}, &H62, 1000) : If r94 IsNot Nothing Then AddSw("Supplier SW (F194)", AsciiOf(r94, 3))
+                Dim r95 = Ask(New Byte() {&H22, &HF1, &H95}, &H62, 1000) : If r95 IsNot Nothing Then AddSw("SW Version (F195)", AsciiOf(r95, 3))
+            Catch ex As Exception
+                Lg("ดึงจากกล่องผิดพลาด: " & ex.Message)
+            End Try
+            Dim added = cboSw.Items.Count - before
+            If added > 0 Then cboSw.SelectedIndex = cboSw.Items.Count - 1
+            Lg("ดึงจากกล่องได้ " & added & " รายการ")
         End Sub
 
         Private Sub MkBtn(cap As String, x As Integer, y As Integer, w As Integer, col As Color, h As EventHandler)
@@ -1796,7 +1867,8 @@ Namespace Jet
         End Sub
         Private Sub OnTune(s As Object, e As EventArgs)
             If fileBuf Is Nothing Then Log("เปิดไฟล์ก่อน (กดปุ่ม เปิดไฟล์)") : Return
-            Using f As New TuneForm(fileBuf, fileName) : f.ShowDialog() : End Using
+            Dim ml = If(curMod IsNot Nothing, curMod.Label, "(ยังไม่เลือกรุ่น)")
+            Using f As New TuneForm(fileBuf, fileName, dev, ml) : f.ShowDialog() : End Using
             Log("กลับจากหน้าจูนไฟล์ (อย่าลืม บันทึกไฟล์ + ซ่อม Checksum ถ้าแก้)")
         End Sub
 
