@@ -654,9 +654,9 @@ Namespace Jet
     ' -> ลูกค้าวางคีย์ -> เปิดใช้งาน  | แอปฝังแค่ public key จึงปลอมคีย์ไม่ได้
     ' คีย์: JET1-<base64url(payload)>.<base64url(sig)>  payload = machineId|PLAN|expiryYYYYMMDD(0=ถาวร)|name
     Public Module Lic
-        ' public key (P-256) — ชุดเดียวกับ JetECURemap เพื่อให้ LicenseMaker ของร้านออกคีย์ได้เลย
-        Private Const PubX As String = "R5vs9p53HwiRIbXu1kXXbZW+Ld1vejXmq91p0VZFj74="
-        Private Const PubY As String = "/LtY6Ji1401VRmJmjtTatGcqO5RxAzbXeBFjPAHnEEs="
+        ' public key (P-256) เฉพาะ Jet Flash — คู่กับ JetFlash LicenseMaker (private key อยู่ที่ร้าน)
+        Private Const PubX As String = "0KF7bRMBwEpP+Z7CzORa1aLoMaZq0sO/AtdSkGgj6uU="
+        Private Const PubY As String = "WvEXqUxoT6TOpJ5KA4FQbHhaEzgGu+mUu19NciEMjAA="
 
         ' รหัสเครื่อง (จาก MachineGuid ของ Windows) -> XXXX-XXXX-XXXX-XXXX
         Public Function MachineKey() As String

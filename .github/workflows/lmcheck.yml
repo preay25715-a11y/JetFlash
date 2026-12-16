@@ -1,0 +1,13 @@
+name: LM compile check
+on:
+  push:
+    branches: [ci-lm]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - run: msbuild licensemaker/JetFlashLicenseMaker.vbproj /p:Configuration=Release /p:Platform=AnyCPU
