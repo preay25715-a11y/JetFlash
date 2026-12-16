@@ -730,6 +730,7 @@ Namespace Jet
                 End Using
                 Dim f = Encoding.UTF8.GetString(payload).Split("|"c)
                 If f.Length < 4 Then Return False
+                If f(1) <> "Jet Flash" Then Return False   ' คีย์ต้องเป็นของโปรแกรม Jet Flash เท่านั้น
                 If f(0) <> MachineKey().Replace("-", "") Then Return False
                 If f(2) <> "0" Then expiry = Date.ParseExact(f(2), "yyyyMMdd", Globalization.CultureInfo.InvariantCulture)
                 custName = f(3)
