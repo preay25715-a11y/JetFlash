@@ -1280,7 +1280,14 @@ Namespace Jet
         Inherits Form
         Private dev As J2534Device
         Private cboIface As ComboBox
-        Private tvMods As TreeView
+        Private cboBrand As ComboBox
+        Private cboModel As ComboBox
+        Private pnlLeft As Panel
+        Private tabs As TabControl
+        Private lblEcuType As Label
+        Private lblConn As Label
+        Private dtcBox As TextBox
+        Private ReadOnly catalog As New Dictionary(Of String, List(Of ModuleCfg))()
         Private lblV As Label
         Private vtmr As Timer
         Private utmr As Timer
@@ -1326,78 +1333,92 @@ Namespace Jet
             Me.Controls.Add(btnMin) : Me.Controls.Add(btnMax) : Me.Controls.Add(btnClose)
             PositionCaption()
 
-            ' ----- ซ้าย: เมนูยี่ห้อ -> รุ่น -----
-            Dim lbM As New Label() : lbM.Text = "เลือกยี่ห้อ / รุ่นรถ" : lbM.ForeColor = Color.FromArgb(120, 200, 255) : lbM.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lbM.Left = 24 : lbM.Top = 76 : lbM.Width = 280 : lbM.BackColor = Color.Transparent : Me.Controls.Add(lbM)
-            tvMods = New TreeView()
-            tvMods.Left = 22 : tvMods.Top = 100 : tvMods.Width = 300 : tvMods.Height = 554
-            tvMods.BackColor = Color.FromArgb(14, 22, 40) : tvMods.ForeColor = Color.White
-            tvMods.BorderStyle = BorderStyle.None : tvMods.Font = New Font("Segoe UI", 9) : tvMods.ItemHeight = 22
-            tvMods.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left
-            tvMods.HideSelection = False
-            tvMods.DrawMode = TreeViewDrawMode.OwnerDrawText
-            AddHandler tvMods.DrawNode, AddressOf OnDrawNode
-            AddHandler tvMods.AfterSelect, AddressOf OnModSelect
-            Me.Controls.Add(tvMods)
-            BuildCatalog()
-
-            ' ----- ขวาบน: interface + โวลต์ -----
-            Dim lbI As New Label() : lbI.Text = "Interface J2534" : lbI.ForeColor = Color.FromArgb(150, 185, 220) : lbI.Left = 346 : lbI.Top = 80 : lbI.Width = 120 : lbI.BackColor = Color.Transparent : Me.Controls.Add(lbI)
-            cboIface = New ComboBox() : cboIface.Left = 346 : cboIface.Top = 100 : cboIface.Width = 250 : cboIface.DropDownStyle = ComboBoxStyle.DropDownList : cboIface.FlatStyle = FlatStyle.Flat : cboIface.BackColor = Color.FromArgb(18, 28, 48) : cboIface.ForeColor = Color.White : Me.Controls.Add(cboIface)
-            NiceButton("รีเฟรช", 604, 99, 78, AddressOf OnRefresh, Color.FromArgb(44, 72, 120))
-            lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font("Segoe UI", 13, FontStyle.Bold) : lblV.Left = 770 : lblV.Top = 92 : lblV.Width = 190 : lblV.BackColor = Color.Transparent : Me.Controls.Add(lblV)
-
-            NiceButton("เชื่อมต่อ", 346, 138, 120, AddressOf OnConnect, Color.FromArgb(30, 111, 224))
-            NiceButton("ตัดการเชื่อมต่อ", 472, 138, 128, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
-            NiceButton("ข้อมูล ECU", 608, 138, 120, AddressOf OnEcuInfo, Color.FromArgb(14, 155, 214))
-
-            NiceButton("อ่าน DTC", 346, 180, 104, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
-            NiceButton("ลบ DTC", 456, 180, 92, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
-            NiceButton("ดูดไฟล์", 554, 180, 108, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
-            NiceButton("อัดไฟล์", 668, 180, 108, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
-            NiceButton("ค่าสด", 782, 180, 82, AddressOf OnLive, Color.FromArgb(20, 140, 120))
-            NiceButton("ประวัติ", 868, 180, 84, AddressOf OnHistory, Color.FromArgb(44, 72, 120))
-
-            NiceButton("เปิดไฟล์", 346, 222, 120, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
-            NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
-            NiceButton("ข้อมูลไฟล์", 598, 222, 120, AddressOf OnFileInfo, Color.FromArgb(44, 72, 120))
-            NiceButton("ซ่อม Checksum", 724, 222, 140, AddressOf OnFixChecksum, Color.FromArgb(44, 72, 120))
-            NiceButton("จูนไฟล์", 868, 222, 84, AddressOf OnTune, Color.FromArgb(150, 110, 40))
-
-            con = New TextBox() : con.Multiline = True : con.ScrollBars = ScrollBars.Both : con.WordWrap = False
-            con.Font = New Font("Consolas", 9) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.None
-            con.Left = 346 : con.Top = 266 : con.Width = 606 : con.Height = 312
-            con.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
-            Me.Controls.Add(con)
-
             dev = New J2534Device()
-            NiceButton("ตรวจอัปเดต", 770, 136, 140, AddressOf OnCheckUpdate, Color.FromArgb(44, 72, 120))
-
-            ' ----- แถบล่าง: เวอร์ชัน + ติดต่อร้าน + แอดมิน -----
             Config.Load()
-            ' หลอดแสดงสถานะ ดูด/อัด (%)
-            pbar = New Panel() : pbar.Left = 346 : pbar.Top = 586 : pbar.Width = 606 : pbar.Height = 26
-            pbar.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
-            AddHandler pbar.Paint, AddressOf PaintProg : Me.Controls.Add(pbar)
 
-            lblStatus = New Label() : lblStatus.Left = 24 : lblStatus.Top = 624 : lblStatus.Width = 380 : lblStatus.Height = 24
-            lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font("Segoe UI", 9)
-            lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
-            lblLic = New Label() : lblLic.Left = 420 : lblLic.Top = 626 : lblLic.Width = 270 : lblLic.Height = 20
-            lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight
-            lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
-            Dim bSettings = NiceButton("ตั้งค่า", 818, 620, 120, AddressOf OnSettings, Color.FromArgb(30, 111, 224))
-            bSettings.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+            ' ===== แผงซ้าย: การเชื่อมต่อ + DTC =====
+            pnlLeft = New Panel() : pnlLeft.SetBounds(14, 72, 300, Me.ClientSize.Height - 72 - 50)
+            pnlLeft.BackColor = Color.FromArgb(14, 22, 40) : pnlLeft.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left
+            AddHandler pnlLeft.Paint, Sub(se As Object, pe As PaintEventArgs)
+                                          Using pen As New Pen(Color.FromArgb(48, 84, 148)) : pe.Graphics.DrawRectangle(pen, 0, 0, pnlLeft.Width - 1, pnlLeft.Height - 1) : End Using
+                                          Using pen As New Pen(Color.FromArgb(45, 140, 255), 2) : pe.Graphics.DrawLine(pen, 1, 1, pnlLeft.Width - 2, 1) : End Using
+                                      End Sub
+            Me.Controls.Add(pnlLeft)
+
+            CapLbl(pnlLeft, "การเชื่อมต่อ", 12, 10, Color.FromArgb(120, 200, 255))
+            SubLbl(pnlLeft, "ยี่ห้อรถ", 12, 38)
+            cboBrand = ThemeCombo(pnlLeft, 12, 58, 276) : AddHandler cboBrand.SelectedIndexChanged, AddressOf OnBrandChanged
+            SubLbl(pnlLeft, "รุ่นรถ", 12, 92)
+            cboModel = ThemeCombo(pnlLeft, 12, 112, 276) : AddHandler cboModel.SelectedIndexChanged, AddressOf OnModelChanged
+            SubLbl(pnlLeft, "อุปกรณ์ (J2534)", 12, 146)
+            cboIface = ThemeCombo(pnlLeft, 12, 166, 188)
+            NiceBtnIn(pnlLeft, "รีเฟรช", 206, 166, 80, AddressOf OnRefresh, Color.FromArgb(44, 72, 120))
+            NiceBtnIn(pnlLeft, "เชื่อมต่อ", 12, 206, 134, AddressOf OnConnect, Color.FromArgb(30, 111, 224))
+            NiceBtnIn(pnlLeft, "ตัดการเชื่อมต่อ", 152, 206, 134, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
+            lblConn = SubLbl(pnlLeft, "สถานะ: ยังไม่ได้เชื่อมต่อ", 12, 250) : lblConn.Width = 276
+            lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font("Segoe UI", 13, FontStyle.Bold) : lblV.SetBounds(12, 272, 276, 26) : lblV.BackColor = Color.Transparent : pnlLeft.Controls.Add(lblV)
+
+            CapLbl(pnlLeft, "รหัสข้อผิดพลาด (DTC)", 12, 312, Color.FromArgb(230, 170, 70))
+            NiceBtnIn(pnlLeft, "อ่าน DTC", 12, 338, 134, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
+            NiceBtnIn(pnlLeft, "ลบ DTC", 152, 338, 134, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
+            SubLbl(pnlLeft, "ผลลัพธ์ DTC/การทำงาน แสดงที่ log ด้านขวา", 12, 380).Width = 276
+
+            ' ===== แท็บขวา =====
+            tabs = New TabControl() : tabs.SetBounds(328, 72, Me.ClientSize.Width - 328 - 14, Me.ClientSize.Height - 72 - 50)
+            tabs.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : Me.Controls.Add(tabs)
+            Dim tFlash As New TabPage("อ่าน / เขียน Flash ECU") : tFlash.BackColor = Color.FromArgb(12, 19, 36)
+            Dim tLive As New TabPage("ข้อมูลสด / DTC") : tLive.BackColor = Color.FromArgb(12, 19, 36)
+            tabs.TabPages.Add(tFlash) : tabs.TabPages.Add(tLive)
+
+            lblEcuType = New Label() : lblEcuType.Text = "ประเภท ECU: (เลือกยี่ห้อ/รุ่น)" : lblEcuType.ForeColor = Color.White : lblEcuType.Font = New Font("Segoe UI", 11, FontStyle.Bold) : lblEcuType.SetBounds(14, 12, 600, 26) : lblEcuType.BackColor = Color.Transparent : lblEcuType.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right : tFlash.Controls.Add(lblEcuType)
+            NiceBtnIn(tFlash, "เช็ค Identity ECU", 14, 44, 160, AddressOf OnEcuInfo, Color.FromArgb(14, 155, 214))
+            NiceBtnIn(tFlash, "ดูดไฟล์", 182, 44, 120, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
+            NiceBtnIn(tFlash, "อัดไฟล์", 310, 44, 120, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
+            NiceBtnIn(tFlash, "เปิดไฟล์", 14, 86, 108, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
+            NiceBtnIn(tFlash, "บันทึกไฟล์", 130, 86, 108, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
+            NiceBtnIn(tFlash, "ข้อมูลไฟล์", 246, 86, 108, AddressOf OnFileInfo, Color.FromArgb(44, 72, 120))
+            NiceBtnIn(tFlash, "ซ่อม Checksum", 362, 86, 130, AddressOf OnFixChecksum, Color.FromArgb(44, 72, 120))
+            NiceBtnIn(tFlash, "จูนไฟล์", 500, 86, 100, AddressOf OnTune, Color.FromArgb(150, 110, 40))
+            pbar = New Panel() : pbar.SetBounds(14, 130, tFlash.Width - 28, 24) : pbar.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+            AddHandler pbar.Paint, AddressOf PaintProg : tFlash.Controls.Add(pbar)
+            con = New TextBox() : con.Multiline = True : con.ScrollBars = ScrollBars.Both : con.WordWrap = False
+            con.Font = New Font("Consolas", 9) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.FixedSingle
+            con.SetBounds(14, 162, tFlash.Width - 28, tFlash.Height - 162 - 12) : con.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : tFlash.Controls.Add(con)
+
+            NiceBtnIn(tLive, "ค่าสด (Live)", 14, 16, 150, AddressOf OnLive, Color.FromArgb(20, 140, 120))
+            NiceBtnIn(tLive, "ประวัติ", 172, 16, 120, AddressOf OnHistory, Color.FromArgb(44, 72, 120))
+            SubLbl(tLive, "กด 'ค่าสด' เพื่อดูค่าเรียลไทม์จากกล่อง · รหัส DTC ดูที่แผงซ้าย", 16, 60).Width = 580
+
+            ' ===== แถบล่าง =====
+            lblStatus = New Label() : lblStatus.SetBounds(20, Me.ClientSize.Height - 40, 420, 24) : lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font("Segoe UI", 9) : lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
+            lblLic = New Label() : lblLic.SetBounds(Me.ClientSize.Width - 520, Me.ClientSize.Height - 40, 230, 22) : lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight : lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
+            Dim bUpd = NiceButton("ตรวจอัปเดต", Me.ClientSize.Width - 278, Me.ClientSize.Height - 44, 128, AddressOf OnCheckUpdate, Color.FromArgb(44, 72, 120)) : bUpd.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+            Dim bSet = NiceButton("ตั้งค่า", Me.ClientSize.Width - 142, Me.ClientSize.Height - 44, 128, AddressOf OnSettings, Color.FromArgb(30, 111, 224)) : bSet.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
+
+            BuildCatalog()
+            If cboBrand.Items.Count > 0 Then cboBrand.SelectedIndex = 0
             RefreshStatus()
-
             vtmr = New Timer() : vtmr.Interval = 2000 : AddHandler vtmr.Tick, AddressOf OnVTick : vtmr.Start()
             utmr = New Timer() : utmr.Interval = 1500 : AddHandler utmr.Tick, AddressOf OnUpdTick : utmr.Start()
+            AddHandler Me.Resize, AddressOf OnFormResize
 
             Log(AppInfo.APP_NAME & " V" & AppInfo.VERSION & " พร้อมใช้งาน")
-            Log("เลือกยี่ห้อ/รุ่นทางซ้าย แล้วกดเชื่อมต่อ")
-            Log("Honda/Nissan = K-line (DTC ใช้ได้) · ดีเซล CAN (DTC ลองได้ ต้องเทสต์กับรถ)")
+            Log("เลือกยี่ห้อ/รุ่น ทางซ้าย แล้วกดเชื่อมต่อ")
             OnRefresh(Nothing, Nothing)
-            InitScaling()
         End Sub
+
+        Private Sub OnFormResize(s As Object, e As EventArgs)
+            PositionCaption()
+        End Sub
+        Private Function CapLbl(cont As Control, text As String, x As Integer, y As Integer, col As Color) As Label
+            Dim l As New Label() : l.Text = text : l.ForeColor = col : l.Font = New Font("Segoe UI", 10, FontStyle.Bold) : l.SetBounds(x, y, 276, 22) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
+        End Function
+        Private Function SubLbl(cont As Control, text As String, x As Integer, y As Integer) As Label
+            Dim l As New Label() : l.Text = text : l.ForeColor = Color.FromArgb(150, 185, 220) : l.SetBounds(x, y, 276, 20) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
+        End Function
+        Private Function ThemeCombo(cont As Control, x As Integer, y As Integer, w As Integer) As ComboBox
+            Dim c As New ComboBox() : c.DropDownStyle = ComboBoxStyle.DropDownList : c.SetBounds(x, y, w, 26) : c.FlatStyle = FlatStyle.Flat : c.BackColor = Color.FromArgb(18, 28, 48) : c.ForeColor = Color.White : cont.Controls.Add(c) : Return c
+        End Function
 
         ' ---------- สเกลทุกอย่างให้สมส่วนตามขนาดจอ ----------
         ' ---------- หัวหน้าต่าง UI เอง (ปุ่ม + ลาก + ปรับขนาด) ----------
@@ -1514,6 +1535,9 @@ Namespace Jet
 
         ' ---------- ปุ่มสวยมีมิติ ----------
         Private Function NiceButton(text As String, x As Integer, y As Integer, w As Integer, handler As EventHandler, baseCol As Color) As Button
+            Return NiceBtnIn(Me, text, x, y, w, handler, baseCol)
+        End Function
+        Private Function NiceBtnIn(cont As Control, text As String, x As Integer, y As Integer, w As Integer, handler As EventHandler, baseCol As Color) As Button
             Dim b As New Button()
             b.SetBounds(x, y, w, 34) : b.Text = "" : b.FlatStyle = FlatStyle.Flat
             b.FlatAppearance.BorderSize = 0 : b.BackColor = Color.FromArgb(8, 13, 26)
@@ -1525,7 +1549,7 @@ Namespace Jet
             AddHandler b.MouseEnter, AddressOf BtnEnter
             AddHandler b.MouseLeave, AddressOf BtnLeave
             AddHandler b.Click, handler
-            Me.Controls.Add(b)
+            cont.Controls.Add(b)
             Return b
         End Function
 
@@ -1604,9 +1628,6 @@ Namespace Jet
             Using f As New Font("Segoe UI", 9 * u)
                 g.DrawString("V" & AppInfo.VERSION & "   " & AppInfo.SHOP, f, New SolidBrush(Color.FromArgb(150, 185, 220)), 72 * u, 38 * u)
             End Using
-            ' cards behind tree + console
-            DrawCard(g, tvMods)
-            DrawCard(g, con)
         End Sub
 
         Private Sub DrawCard(g As Graphics, ctrl As Control)
@@ -1631,101 +1652,71 @@ Namespace Jet
         End Sub
 
         ' เมนูยี่ห้อ -> โมดูล (อิงรูป ASJ)
-        Private Sub AddMod(parent As TreeNode, label As String, proto As UInteger, baud As UInteger, chip As String)
-            Dim n As New TreeNode(label)
-            n.Tag = New ModuleCfg(label, proto, baud, chip)
-            parent.Nodes.Add(n)
+        Private Sub AddCat(brand As String, label As String, proto As UInteger, baud As UInteger, chip As String)
+            If Not catalog.ContainsKey(brand) Then catalog(brand) = New List(Of ModuleCfg)() : cboBrand.Items.Add(brand)
+            catalog(brand).Add(New ModuleCfg(label, proto, baud, chip))
         End Sub
 
         Private Sub BuildCatalog()
             Dim CAN As UInteger = J2534Device.ISO15765
             Dim KL As UInteger = J2534Device.ISO14230
 
-            Dim isuzu = tvMods.Nodes.Add("ISUZU")
-            Dim iP = isuzu.Nodes.Add("กระบะ / PPV")
-            AddMod(iP, "D-Max 1.9 RZ4E 2019+ (Transtron CAN)", CAN, 500000, "RZ4E 2048K")
-            AddMod(iP, "D-Max 3.0 4JJ3 2020+ (Denso CAN)", CAN, 500000, "4JJ3")
-            AddMod(iP, "D-Max 2.5/3.0 4JK1/4JJ1 2012-19 (CAN)", CAN, 500000, "4JK1/4JJ1")
-            AddMod(iP, "D-Max/Colorado 2005-07 (Delphi MPC562 K-Line)", KL, 10400, "MPC562")
-            AddMod(iP, "MU-X 1.9/3.0 (Transtron CAN)", CAN, 500000, "Transtron")
+            AddCat("ISUZU", "D-Max 1.9 RZ4E 2019+ (Transtron CAN)", CAN, 500000, "RZ4E 2048K")
+            AddCat("ISUZU", "D-Max 3.0 4JJ3 2020+ (Denso CAN)", CAN, 500000, "4JJ3")
+            AddCat("ISUZU", "D-Max 2.5/3.0 4JK1/4JJ1 2012-19 (CAN)", CAN, 500000, "4JK1/4JJ1")
+            AddCat("ISUZU", "D-Max/Colorado 2005-07 (Delphi MPC562 K-Line)", KL, 10400, "MPC562")
+            AddCat("ISUZU", "MU-X 1.9/3.0 (Transtron CAN)", CAN, 500000, "Transtron")
 
-            Dim toyota = tvMods.Nodes.Add("TOYOTA")
-            Dim tP = toyota.Nodes.Add("กระบะ / PPV")
-            AddMod(tP, "Hilux Revo 2.4/2.8 GD 2015+ (Denso CAN)", CAN, 500000, "2GD/1GD")
-            AddMod(tP, "Fortuner 2.4/2.8 (Denso CAN)", CAN, 500000, "1GD")
-            AddMod(tP, "Hilux Vigo 2.5/3.0 KD 2004-15 (Denso)", CAN, 500000, "2KD/1KD")
-            Dim tS = toyota.Nodes.Add("เก๋ง / อีโคคาร์")
-            AddMod(tS, "Vios / Yaris / Yaris Ativ (Denso CAN)", CAN, 500000, "petrol")
-            AddMod(tS, "Corolla Altis / Camry (Denso CAN)", CAN, 500000, "petrol")
-            AddMod(tS, "Vios/Yaris 2007-13 (K-Line)", KL, 10400, "petrol")
+            AddCat("TOYOTA", "Hilux Revo 2.4/2.8 GD 2015+ (Denso CAN)", CAN, 500000, "2GD/1GD")
+            AddCat("TOYOTA", "Fortuner 2.4/2.8 (Denso CAN)", CAN, 500000, "1GD")
+            AddCat("TOYOTA", "Hilux Vigo 2.5/3.0 KD 2004-15 (Denso)", CAN, 500000, "2KD/1KD")
+            AddCat("TOYOTA", "Vios / Yaris / Yaris Ativ (Denso CAN)", CAN, 500000, "petrol")
+            AddCat("TOYOTA", "Corolla Altis / Camry (Denso CAN)", CAN, 500000, "petrol")
+            AddCat("TOYOTA", "Vios/Yaris 2007-13 (K-Line)", KL, 10400, "petrol")
 
-            Dim honda = tvMods.Nodes.Add("HONDA")
-            Dim hS = honda.Nodes.Add("เก๋ง / อีโคคาร์")
-            AddMod(hS, "City / Jazz 2014+ (Keihin CAN)", CAN, 500000, "Keihin")
-            AddMod(hS, "Civic / Accord 2012+ (Keihin CAN)", CAN, 500000, "Keihin")
-            AddMod(hS, "City/Jazz/Civic 2004-11 (K-Line)", KL, 10400, "Keihin KL")
-            Dim hP = honda.Nodes.Add("SUV / กระบะ")
-            AddMod(hP, "CR-V / HR-V (Keihin CAN)", CAN, 500000, "Keihin")
+            AddCat("HONDA", "City / Jazz 2014+ (Keihin CAN)", CAN, 500000, "Keihin")
+            AddCat("HONDA", "Civic / Accord 2012+ (Keihin CAN)", CAN, 500000, "Keihin")
+            AddCat("HONDA", "CR-V / HR-V (Keihin CAN)", CAN, 500000, "Keihin")
+            AddCat("HONDA", "City/Jazz/Civic 2004-11 (K-Line)", KL, 10400, "Keihin KL")
 
-            Dim nissan = tvMods.Nodes.Add("NISSAN")
-            Dim nP = nissan.Nodes.Add("กระบะ / PPV")
-            AddMod(nP, "Navara 2.3/2.5 YS23/YD25 (CAN)", CAN, 500000, "Hitachi")
-            AddMod(nP, "Terra (CAN)", CAN, 500000, "Hitachi")
-            Dim nS = nissan.Nodes.Add("เก๋ง / อีโคคาร์")
-            AddMod(nS, "Almera / Note (CAN)", CAN, 500000, "Hitachi")
-            AddMod(nS, "Sylphy / Teana (CAN)", CAN, 500000, "Hitachi")
-            AddMod(nS, "Tiida/March 2006-12 (K-Line)", KL, 10400, "Hitachi KL")
+            AddCat("NISSAN", "Navara 2.3/2.5 YS23/YD25 (CAN)", CAN, 500000, "Hitachi")
+            AddCat("NISSAN", "Terra (CAN)", CAN, 500000, "Hitachi")
+            AddCat("NISSAN", "Almera / Note (CAN)", CAN, 500000, "Hitachi")
+            AddCat("NISSAN", "Sylphy / Teana (CAN)", CAN, 500000, "Hitachi")
+            AddCat("NISSAN", "Tiida/March 2006-12 (K-Line)", KL, 10400, "Hitachi KL")
 
-            Dim mit = tvMods.Nodes.Add("MITSUBISHI")
-            Dim mP = mit.Nodes.Add("กระบะ / PPV")
-            AddMod(mP, "Triton 2.4 4N15 2015+ (Denso CAN)", CAN, 500000, "4N15")
-            AddMod(mP, "Pajero Sport 2.4 (Denso CAN)", CAN, 500000, "4N15")
-            AddMod(mP, "Triton 2.5 4D56 2005-14 (CAN)", CAN, 500000, "4D56")
-            Dim mS = mit.Nodes.Add("เก๋ง / อีโคคาร์")
-            AddMod(mS, "Attrage / Mirage (CAN)", CAN, 500000, "petrol")
+            AddCat("MITSUBISHI", "Triton 2.4 4N15 2015+ (Denso CAN)", CAN, 500000, "4N15")
+            AddCat("MITSUBISHI", "Pajero Sport 2.4 (Denso CAN)", CAN, 500000, "4N15")
+            AddCat("MITSUBISHI", "Triton 2.5 4D56 2005-14 (CAN)", CAN, 500000, "4D56")
+            AddCat("MITSUBISHI", "Attrage / Mirage (CAN)", CAN, 500000, "petrol")
 
-            Dim ford = tvMods.Nodes.Add("FORD")
-            Dim fP = ford.Nodes.Add("กระบะ / PPV")
-            AddMod(fP, "Ranger 2.0 Bi-Turbo 2018+ (CAN)", CAN, 500000, "EcoBlue")
-            AddMod(fP, "Ranger 2.2/3.2 2012-18 (CAN)", CAN, 500000, "Duratorq")
-            AddMod(fP, "Everest (CAN)", CAN, 500000, "Duratorq")
+            AddCat("FORD", "Ranger 2.0 Bi-Turbo 2018+ (CAN)", CAN, 500000, "EcoBlue")
+            AddCat("FORD", "Ranger 2.2/3.2 2012-18 (CAN)", CAN, 500000, "Duratorq")
+            AddCat("FORD", "Everest (CAN)", CAN, 500000, "Duratorq")
 
-            Dim mazda = tvMods.Nodes.Add("MAZDA")
-            Dim zP = mazda.Nodes.Add("กระบะ")
-            AddMod(zP, "BT-50 2.2/3.0 (CAN)", CAN, 500000, "Denso")
-            Dim zS = mazda.Nodes.Add("เก๋ง / อีโคคาร์")
-            AddMod(zS, "Mazda2 / Mazda3 SkyActiv (CAN)", CAN, 500000, "SkyActiv")
+            AddCat("MAZDA", "BT-50 2.2/3.0 (CAN)", CAN, 500000, "Denso")
+            AddCat("MAZDA", "Mazda2 / Mazda3 SkyActiv (CAN)", CAN, 500000, "SkyActiv")
 
-            Dim chev = tvMods.Nodes.Add("CHEVROLET")
-            Dim cP = chev.Nodes.Add("กระบะ / PPV")
-            AddMod(cP, "Colorado 2.5/2.8 Duramax 2012+ (CAN)", CAN, 500000, "Delphi MT80")
-            AddMod(cP, "Trailblazer (CAN)", CAN, 500000, "Delphi MT80")
-
-            tvMods.ExpandAll()
+            AddCat("CHEVROLET", "Colorado 2.5/2.8 Duramax 2012+ (CAN)", CAN, 500000, "Delphi MT80")
+            AddCat("CHEVROLET", "Trailblazer (CAN)", CAN, 500000, "Delphi MT80")
         End Sub
 
-        ' วาดข้อความ node เอง: ตัวที่เลือก = แดง หนา, ที่เหลือ = ขาว
-        Private Sub OnDrawNode(s As Object, e As DrawTreeNodeEventArgs)
-            Dim selected = (e.State And TreeNodeStates.Selected) <> 0
-            ' ขยายกรอบวาดถึงขอบขวา กันตัวหนา (กว้างกว่า) ถูกตัดช่วงท้าย
-            Dim rc As New Rectangle(e.Bounds.Left, e.Bounds.Top, Math.Max(e.Bounds.Width, tvMods.ClientSize.Width - e.Bounds.Left), e.Bounds.Height)
-            Using bg As New SolidBrush(tvMods.BackColor)
-                e.Graphics.FillRectangle(bg, rc)
-            End Using
-            Dim style = If(selected, FontStyle.Bold, FontStyle.Regular)
-            Using f As New Font(tvMods.Font, style)
-                Dim col = If(selected, Color.FromArgb(255, 70, 70), Color.White)
-                TextRenderer.DrawText(e.Graphics, e.Node.Text, f, rc, col,
-                    TextFormatFlags.GlyphOverhangPadding Or TextFormatFlags.NoPrefix Or TextFormatFlags.VerticalCenter Or TextFormatFlags.NoClipping Or TextFormatFlags.Left)
-            End Using
-        End Sub
-
-        Private Sub OnModSelect(s As Object, e As TreeViewEventArgs)
-            If e.Node IsNot Nothing AndAlso TypeOf e.Node.Tag Is ModuleCfg Then
-                curMod = CType(e.Node.Tag, ModuleCfg)
-                Dim pn = If(curMod.Protocol = J2534Device.ISO15765, "CAN 500k", "K-Line 10400")
-                Log("เลือกโมดูล: " & curMod.Label & "  [" & pn & " · " & curMod.Chip & "]")
+        Private Sub OnBrandChanged(s As Object, e As EventArgs)
+            cboModel.Items.Clear()
+            Dim br = CStr(cboBrand.SelectedItem)
+            If br IsNot Nothing AndAlso catalog.ContainsKey(br) Then
+                For Each m In catalog(br) : cboModel.Items.Add(m.Label) : Next
+                If cboModel.Items.Count > 0 Then cboModel.SelectedIndex = 0
             End If
+        End Sub
+
+        Private Sub OnModelChanged(s As Object, e As EventArgs)
+            Dim br = CStr(cboBrand.SelectedItem) : Dim idx = cboModel.SelectedIndex
+            If br Is Nothing OrElse idx < 0 OrElse Not catalog.ContainsKey(br) OrElse idx >= catalog(br).Count Then Return
+            curMod = catalog(br)(idx)
+            Dim pn = If(curMod.Protocol = J2534Device.ISO15765, "CAN 500k", "K-Line 10400")
+            If lblEcuType IsNot Nothing Then lblEcuType.Text = "ประเภท ECU: " & curMod.Label & "  [" & pn & " · " & curMod.Chip & "]"
+            Log("เลือกโมดูล: " & curMod.Label & "  [" & pn & " · " & curMod.Chip & "]")
         End Sub
 
         ' ----- interface / โวลต์ -----
@@ -1816,9 +1807,13 @@ Namespace Jet
         End Sub
 
         Private Sub OnVTick(s As Object, e As EventArgs)
-            If dev IsNot Nothing AndAlso dev.IsConnected Then
+            Dim conn = (dev IsNot Nothing AndAlso dev.IsConnected)
+            If lblConn IsNot Nothing Then lblConn.Text = If(conn, "สถานะ: เชื่อมต่อแล้ว", "สถานะ: ยังไม่ได้เชื่อมต่อ") : lblConn.ForeColor = If(conn, Color.FromArgb(120, 230, 160), Color.FromArgb(150, 185, 220))
+            If conn Then
                 Dim v = dev.ReadVBatt()
                 If v >= 0 Then lblV.Text = "โวลต์: " & v.ToString("0.0") & " V" Else lblV.Text = "โวลต์: --.- V"
+            Else
+                lblV.Text = "โวลต์: --.- V"
             End If
         End Sub
 
