@@ -452,6 +452,151 @@ Namespace Jet
         End Sub
     End Class
 
+    ' ===================== จูนไฟล์ (Remap Tuning แบบโปรไฟล์ร้านกำหนดเอง) =====================
+    Public Class TuneForm
+        Inherits Form
+        Private ReadOnly buf As Byte()
+        Private ReadOnly backup As Byte()
+        Private ReadOnly fname As String
+        Private txtProfile As TextBox
+        Private txtLog As TextBox
+
+        Public Sub New(fileBuf As Byte(), fileName As String)
+            buf = fileBuf
+            backup = CType(fileBuf.Clone(), Byte())
+            fname = fileName
+            Me.Text = "จูนไฟล์ (Remap Tuning)" : Me.Size = New Size(720, 560)
+            Me.StartPosition = FormStartPosition.CenterParent : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+
+            Dim lt As New Label() : lt.Text = "จูนไฟล์ด้วยโปรไฟล์ของร้าน" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(16, 12, 500, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+            Dim lw As New Label() : lw.Text = "⚠️ สูตรเป็นของร้าน — ใส่ address/ค่าที่ถูกของรุ่นนั้น ใส่ผิดกล่อง/เครื่องเสียหายได้ · ไฟล์ Ori ถูกสำรองไว้แล้ว กดคืนค่าได้" : lw.ForeColor = Color.FromArgb(230, 170, 70) : lw.SetBounds(18, 44, 680, 20) : lw.BackColor = Color.Transparent : Me.Controls.Add(lw)
+            Dim lf As New Label() : lf.Text = "ไฟล์: " & Path.GetFileName(fname) & "  (" & buf.Length.ToString("N0") & " bytes)" : lf.ForeColor = Color.FromArgb(150, 185, 220) : lf.SetBounds(18, 66, 680, 18) : lf.BackColor = Color.Transparent : Me.Controls.Add(lf)
+
+            Dim lh As New Label() : lh.Text = "โปรไฟล์ (1 บรรทัด = 1 แมพ):  ชื่อ|addr(hex)|ชนิด|การปรับ|ค่า      ชนิด: u8 u16le u16be u32le u32be · การปรับ: set add sub mul pct" : lh.ForeColor = Color.FromArgb(120, 150, 185) : lh.SetBounds(18, 90, 680, 18) : lh.BackColor = Color.Transparent : Me.Controls.Add(lh)
+            txtProfile = New TextBox() : txtProfile.Multiline = True : txtProfile.ScrollBars = ScrollBars.Both : txtProfile.WordWrap = False
+            txtProfile.SetBounds(18, 112, 680, 150) : txtProfile.BackColor = Color.FromArgb(10, 16, 30) : txtProfile.ForeColor = Color.FromArgb(200, 225, 255) : txtProfile.BorderStyle = BorderStyle.FixedSingle : txtProfile.Font = New Font("Consolas", 10)
+            txtProfile.Text = "# ตัวอย่าง (ต้องแก้ address/ค่าให้ตรงรุ่นจริงก่อนใช้):" & vbCrLf & "# Boost limit|1A2C0|u16be|pct|+5" & vbCrLf & "# Rev limit|1B340|u16le|set|6500"
+            Me.Controls.Add(txtProfile)
+
+            Dim y = 272
+            MkBtn("โหลดโปรไฟล์", 18, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnLoadProf)
+            MkBtn("บันทึกโปรไฟล์", 176, y, 150, Color.FromArgb(44, 72, 120), AddressOf OnSaveProf)
+            MkBtn("ใช้สูตรจูน", 420, y, 140, Color.FromArgb(30, 111, 224), AddressOf OnApply)
+            MkBtn("คืนค่า Ori", 566, y, 132, Color.FromArgb(120, 70, 70), AddressOf OnRevert)
+
+            Dim ll As New Label() : ll.Text = "ผลการใช้สูตร:" : ll.ForeColor = Color.FromArgb(150, 185, 220) : ll.SetBounds(18, y + 44, 300, 18) : ll.BackColor = Color.Transparent : Me.Controls.Add(ll)
+            txtLog = New TextBox() : txtLog.Multiline = True : txtLog.ReadOnly = True : txtLog.ScrollBars = ScrollBars.Both : txtLog.WordWrap = False
+            txtLog.SetBounds(18, y + 64, 680, 140) : txtLog.BackColor = Color.FromArgb(8, 14, 26) : txtLog.ForeColor = Color.FromArgb(120, 230, 160) : txtLog.BorderStyle = BorderStyle.FixedSingle : txtLog.Font = New Font("Consolas", 9)
+            Me.Controls.Add(txtLog)
+        End Sub
+
+        Private Sub MkBtn(cap As String, x As Integer, y As Integer, w As Integer, col As Color, h As EventHandler)
+            Dim b As New Button() : b.Text = cap : b.SetBounds(x, y, w, 34)
+            b.FlatStyle = FlatStyle.Flat : b.FlatAppearance.BorderSize = 0 : b.BackColor = col : b.ForeColor = Color.White : b.Font = New Font("Segoe UI", 10, FontStyle.Bold)
+            AddHandler b.Click, h : Me.Controls.Add(b)
+        End Sub
+
+        Private Sub Lg(t As String)
+            txtLog.AppendText(t & vbCrLf)
+        End Sub
+
+        Private Shared Function TypeSize(t As String) As Integer
+            Select Case t
+                Case "u8" : Return 1
+                Case "u16le", "u16be" : Return 2
+                Case "u32le", "u32be" : Return 4
+                Case Else : Return 0
+            End Select
+        End Function
+        Private Shared Function TypeMax(t As String) As Long
+            Select Case t
+                Case "u8" : Return 255L
+                Case "u16le", "u16be" : Return 65535L
+                Case Else : Return 4294967295L
+            End Select
+        End Function
+        Private Function ReadVal(addr As Integer, t As String) As Long
+            Select Case t
+                Case "u8" : Return buf(addr)
+                Case "u16le" : Return CLng(buf(addr)) Or (CLng(buf(addr + 1)) << 8)
+                Case "u16be" : Return (CLng(buf(addr)) << 8) Or CLng(buf(addr + 1))
+                Case "u32le" : Return CLng(buf(addr)) Or (CLng(buf(addr + 1)) << 8) Or (CLng(buf(addr + 2)) << 16) Or (CLng(buf(addr + 3)) << 24)
+                Case Else : Return (CLng(buf(addr)) << 24) Or (CLng(buf(addr + 1)) << 16) Or (CLng(buf(addr + 2)) << 8) Or CLng(buf(addr + 3))
+            End Select
+        End Function
+        Private Sub WriteVal(addr As Integer, t As String, v As Long)
+            Select Case t
+                Case "u8" : buf(addr) = CByte(v And &HFF)
+                Case "u16le" : buf(addr) = CByte(v And &HFF) : buf(addr + 1) = CByte((v >> 8) And &HFF)
+                Case "u16be" : buf(addr) = CByte((v >> 8) And &HFF) : buf(addr + 1) = CByte(v And &HFF)
+                Case "u32le" : buf(addr) = CByte(v And &HFF) : buf(addr + 1) = CByte((v >> 8) And &HFF) : buf(addr + 2) = CByte((v >> 16) And &HFF) : buf(addr + 3) = CByte((v >> 24) And &HFF)
+                Case Else : buf(addr) = CByte((v >> 24) And &HFF) : buf(addr + 1) = CByte((v >> 16) And &HFF) : buf(addr + 2) = CByte((v >> 8) And &HFF) : buf(addr + 3) = CByte(v And &HFF)
+            End Select
+        End Sub
+
+        Private Sub OnApply(s As Object, e As EventArgs)
+            txtLog.Clear()
+            Dim lines = txtProfile.Text.Replace(vbCr, "").Split(CChar(vbLf))
+            Dim n = 0
+            For Each raw In lines
+                Dim line = raw.Trim()
+                If line = "" OrElse line.StartsWith("#") Then Continue For
+                Dim f = line.Split("|"c)
+                If f.Length < 5 Then Lg("ข้าม (รูปแบบผิด): " & line) : Continue For
+                Dim nm = f(0).Trim()
+                Dim addr As Integer
+                If Not Integer.TryParse(f(1).Trim().Replace("0x", "").Replace("0X", ""), Globalization.NumberStyles.HexNumber, Nothing, addr) Then Lg("ข้าม (addr ผิด): " & line) : Continue For
+                Dim typ = f(2).Trim().ToLower()
+                Dim op = f(3).Trim().ToLower()
+                Dim val As Double
+                If Not Double.TryParse(f(4).Trim(), val) Then Lg("ข้าม (ค่าผิด): " & line) : Continue For
+                Dim sz = TypeSize(typ)
+                If sz = 0 Then Lg("ข้าม (ชนิดผิด): " & line) : Continue For
+                If addr < 0 OrElse addr + sz > buf.Length Then Lg("ข้าม (address เกินไฟล์): " & line) : Continue For
+                Dim cur = ReadVal(addr, typ)
+                Dim nv As Double
+                Select Case op
+                    Case "set" : nv = val
+                    Case "add" : nv = cur + val
+                    Case "sub" : nv = cur - val
+                    Case "mul" : nv = cur * val
+                    Case "pct" : nv = cur * (1.0 + val / 100.0)
+                    Case Else : Lg("ข้าม (op ผิด): " & line) : Continue For
+                End Select
+                Dim final = CLng(Math.Round(nv))
+                If final < 0 Then final = 0
+                If final > TypeMax(typ) Then final = TypeMax(typ)
+                WriteVal(addr, typ, final)
+                Lg(nm & " @" & addr.ToString("X") & " [" & typ & " " & op & " " & f(4).Trim() & "]  " & cur & " -> " & final)
+                n += 1
+            Next
+            Lg("--- ใช้สูตรแล้ว " & n & " แมพ · กลับไปกด 'บันทึกไฟล์' + 'ซ่อม Checksum' ---")
+            If n > 0 Then Hist.Add("จูนไฟล์ " & n & " แมพ @ " & Path.GetFileName(fname))
+        End Sub
+
+        Private Sub OnRevert(s As Object, e As EventArgs)
+            Array.Copy(backup, buf, buf.Length)
+            txtLog.Clear() : Lg("คืนค่า Ori กลับแล้ว (ไฟล์ในโปรแกรมกลับเป็นต้นฉบับ)")
+        End Sub
+
+        Private Sub OnLoadProf(s As Object, e As EventArgs)
+            Dim d As New OpenFileDialog() : d.Filter = "Tune profile (*.jtune;*.txt)|*.jtune;*.txt|ทุกไฟล์|*.*"
+            If d.ShowDialog() = DialogResult.OK Then
+                Try : txtProfile.Text = File.ReadAllText(d.FileName, Encoding.UTF8) : Catch ex As Exception : Lg("โหลดไม่ได้: " & ex.Message)
+                End Try
+            End If
+        End Sub
+        Private Sub OnSaveProf(s As Object, e As EventArgs)
+            Dim d As New SaveFileDialog() : d.Filter = "Tune profile (*.jtune)|*.jtune" : d.FileName = "tune.jtune"
+            If d.ShowDialog() = DialogResult.OK Then
+                Try : File.WriteAllText(d.FileName, txtProfile.Text, Encoding.UTF8) : Lg("บันทึกโปรไฟล์: " & d.FileName) : Catch ex As Exception : Lg("บันทึกไม่ได้: " & ex.Message)
+                End Try
+            End If
+        End Sub
+    End Class
+
     ' ค่าตั้งของโมดูล (ผูกกับ node ใน TreeView)
     Public Class ModuleCfg
         Public Label As String
@@ -1145,6 +1290,7 @@ Namespace Jet
             NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
             NiceButton("ข้อมูลไฟล์", 598, 222, 120, AddressOf OnFileInfo, Color.FromArgb(44, 72, 120))
             NiceButton("ซ่อม Checksum", 724, 222, 140, AddressOf OnFixChecksum, Color.FromArgb(44, 72, 120))
+            NiceButton("จูนไฟล์", 868, 222, 84, AddressOf OnTune, Color.FromArgb(150, 110, 40))
 
             con = New TextBox() : con.Multiline = True : con.ScrollBars = ScrollBars.Both : con.WordWrap = False
             con.Font = New Font("Consolas", 9) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.None
@@ -1647,6 +1793,11 @@ Namespace Jet
         End Sub
         Private Sub OnHistory(s As Object, e As EventArgs)
             Using f As New LogForm() : f.ShowDialog() : End Using
+        End Sub
+        Private Sub OnTune(s As Object, e As EventArgs)
+            If fileBuf Is Nothing Then Log("เปิดไฟล์ก่อน (กดปุ่ม เปิดไฟล์)") : Return
+            Using f As New TuneForm(fileBuf, fileName) : f.ShowDialog() : End Using
+            Log("กลับจากหน้าจูนไฟล์ (อย่าลืม บันทึกไฟล์ + ซ่อม Checksum ถ้าแก้)")
         End Sub
 
         ' ----- ECU info -----
