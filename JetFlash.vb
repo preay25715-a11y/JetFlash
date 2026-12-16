@@ -306,6 +306,152 @@ Namespace Jet
         End Sub
     End Class
 
+    ' ===================== บันทึกประวัติ ดูด/อัด =====================
+    Public Module Hist
+        Public Function HistFile() As String
+            Dim d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JetFlash")
+            Directory.CreateDirectory(d)
+            Return Path.Combine(d, "history.log")
+        End Function
+        Public Sub Add(line As String)
+            Try : File.AppendAllText(HistFile(), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") & "  " & line & vbCrLf, Encoding.UTF8)
+            Catch
+            End Try
+        End Sub
+    End Module
+
+    ' ===================== หน้าประวัติ ดูด/อัด =====================
+    Public Class LogForm
+        Inherits Form
+        Public Sub New()
+            Me.Text = "ประวัติการดูด/อัดไฟล์" : Me.Size = New Size(640, 460)
+            Me.StartPosition = FormStartPosition.CenterParent : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+            Dim lt As New Label() : lt.Text = "ประวัติการทำงาน" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(18, 12, 400, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+            Dim box As New TextBox() : box.Multiline = True : box.ReadOnly = True : box.ScrollBars = ScrollBars.Both : box.WordWrap = False
+            box.SetBounds(18, 48, 600, 330) : box.BackColor = Color.FromArgb(10, 16, 30) : box.ForeColor = Color.FromArgb(200, 225, 255) : box.BorderStyle = BorderStyle.FixedSingle : box.Font = New Font("Consolas", 9)
+            Try
+                If File.Exists(Hist.HistFile()) Then box.Text = File.ReadAllText(Hist.HistFile(), Encoding.UTF8) Else box.Text = "(ยังไม่มีประวัติ)"
+            Catch : box.Text = "(อ่านประวัติไม่ได้)"
+            End Try
+            box.Select(box.TextLength, 0) : box.ScrollToCaret() : Me.Controls.Add(box)
+            Dim bClr As New Button() : bClr.Text = "ล้างประวัติ" : bClr.SetBounds(18, 388, 150, 36) : bClr.FlatStyle = FlatStyle.Flat : bClr.FlatAppearance.BorderSize = 0 : bClr.BackColor = Color.FromArgb(150, 62, 62) : bClr.ForeColor = Color.White : Me.Controls.Add(bClr)
+            AddHandler bClr.Click, Sub(se As Object, ev As EventArgs)
+                                       If JfMsg.Show("ล้างประวัติทั้งหมด?", "ยืนยัน", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes Then
+                                           Try : File.Delete(Hist.HistFile()) : Catch : End Try
+                                           box.Text = "(ยังไม่มีประวัติ)"
+                                       End If
+                                   End Sub
+            Dim bCl As New Button() : bCl.Text = "ปิด" : bCl.SetBounds(468, 388, 150, 36) : bCl.FlatStyle = FlatStyle.Flat : bCl.FlatAppearance.BorderSize = 0 : bCl.BackColor = Color.FromArgb(44, 52, 72) : bCl.ForeColor = Color.White : Me.Controls.Add(bCl)
+            AddHandler bCl.Click, Sub(se As Object, ev As EventArgs) Me.Close()
+        End Sub
+    End Class
+
+    ' ===================== หน้าค่าสด (Live data / OBD Mode 01) =====================
+    Public Class LiveForm
+        Inherits Form
+        Private ReadOnly dev As J2534Device
+        Private running As Boolean = False
+        Private worker As System.Threading.Thread
+        Private lbls As New Dictionary(Of Byte, Label)()
+        ' pid, ชื่อ, หน่วย
+        Private ReadOnly metrics As Object()() = New Object()() {
+            New Object() {CByte(&HC), "รอบเครื่อง (RPM)", "rpm"},
+            New Object() {CByte(&HD), "ความเร็ว", "กม./ชม."},
+            New Object() {CByte(&H5), "อุณหภูมิน้ำ", "°C"},
+            New Object() {CByte(&HF), "อุณหภูมิไอดี", "°C"},
+            New Object() {CByte(&H4), "ภาระเครื่อง (Load)", "%"},
+            New Object() {CByte(&H11), "ลิ้นปีกผีเสื้อ", "%"},
+            New Object() {CByte(&HB), "แมนิโฟลด์ (MAP)", "kPa"},
+            New Object() {CByte(&HE), "องศาไฟจุดระเบิด", "°"},
+            New Object() {CByte(&H10), "อากาศ (MAF)", "g/s"}
+        }
+
+        Public Sub New(device As J2534Device)
+            dev = device
+            Me.Text = "ค่าสด (Live Data)" : Me.Size = New Size(440, 440)
+            Me.StartPosition = FormStartPosition.CenterParent : Me.BackColor = Color.FromArgb(13, 22, 40)
+            Me.FormBorderStyle = FormBorderStyle.FixedDialog : Me.MaximizeBox = False : Me.MinimizeBox = False
+            Try : Me.Icon = LogoRes.AppIcon() : Catch : End Try
+            Dim lt As New Label() : lt.Text = "ค่าสดจากกล่อง (OBD)" : lt.ForeColor = Color.FromArgb(120, 200, 255) : lt.Font = New Font("Segoe UI", 14, FontStyle.Bold) : lt.SetBounds(18, 12, 400, 28) : lt.BackColor = Color.Transparent : Me.Controls.Add(lt)
+            Dim y = 50
+            For Each m In metrics
+                Dim cap As New Label() : cap.Text = CStr(m(1)) : cap.ForeColor = Color.FromArgb(150, 185, 220) : cap.SetBounds(22, y + 4, 200, 22) : cap.BackColor = Color.Transparent : Me.Controls.Add(cap)
+                Dim v As New Label() : v.Text = "--" : v.ForeColor = Color.FromArgb(120, 230, 160) : v.Font = New Font("Consolas", 14, FontStyle.Bold) : v.TextAlign = ContentAlignment.MiddleRight : v.SetBounds(230, y, 120, 28) : v.BackColor = Color.Transparent : Me.Controls.Add(v)
+                Dim u As New Label() : u.Text = CStr(m(2)) : u.ForeColor = Color.FromArgb(120, 150, 185) : u.SetBounds(356, y + 4, 60, 22) : u.BackColor = Color.Transparent : Me.Controls.Add(u)
+                lbls(CByte(m(0))) = v
+                y += 34
+            Next
+            AddHandler Me.Shown, Sub(se As Object, ev As EventArgs) StartPoll()
+            AddHandler Me.FormClosing, Sub(se As Object, ev As FormClosingEventArgs) StopPoll()
+        End Sub
+
+        Private Sub StartPoll()
+            If Not dev.IsConnected Then Return
+            running = True
+            worker = New System.Threading.Thread(AddressOf Loop1) : worker.IsBackground = True : worker.Start()
+        End Sub
+        Private Sub StopPoll()
+            running = False
+            Try : If worker IsNot Nothing AndAlso worker.IsAlive Then worker.Join(600)
+            Catch
+            End Try
+        End Sub
+
+        Private Function Ask41(pid As Byte, timeout As Integer) As Byte()
+            dev.SendCmd(New Byte() {&H1, pid})
+            Dim deadline = Environment.TickCount + timeout
+            While Environment.TickCount < deadline
+                Dim b = dev.ReadResp(120UI)
+                If b IsNot Nothing AndAlso b.Length >= 3 AndAlso b(0) = &H41 AndAlso b(1) = pid Then Return b
+            End While
+            Return Nothing
+        End Function
+
+        Private Sub Loop1()
+            While running
+                For Each m In metrics
+                    If Not running Then Exit While
+                    Dim pid = CByte(m(0))
+                    Dim txt As String = "--"
+                    Try
+                        Dim r = Ask41(pid, 200)
+                        If r IsNot Nothing Then txt = Fmt(pid, r)
+                    Catch
+                    End Try
+                    SetVal(pid, txt)
+                Next
+                System.Threading.Thread.Sleep(120)
+            End While
+        End Sub
+
+        Private Function Fmt(pid As Byte, r As Byte()) As String
+            Dim a = CInt(r(2)) : Dim b = If(r.Length > 3, CInt(r(3)), 0)
+            Select Case pid
+                Case &HC : Return CStr(CInt(((a * 256) + b) / 4))
+                Case &HD : Return CStr(a)
+                Case &H5, &HF : Return CStr(a - 40)
+                Case &H4, &H11 : Return CStr(CInt(a * 100 / 255))
+                Case &HB : Return CStr(a)
+                Case &HE : Return (a / 2.0 - 64).ToString("0.0")
+                Case &H10 : Return (((a * 256) + b) / 100.0).ToString("0.0")
+                Case Else : Return CStr(a)
+            End Select
+        End Function
+
+        Private Sub SetVal(pid As Byte, txt As String)
+            Try
+                If Not Me.IsHandleCreated OrElse Me.IsDisposed Then Return
+                Me.BeginInvoke(Sub()
+                                   Dim lb As Label = Nothing
+                                   If lbls.TryGetValue(pid, lb) Then lb.Text = txt
+                               End Sub)
+            Catch
+            End Try
+        End Sub
+    End Class
+
     ' ค่าตั้งของโมดูล (ผูกกับ node ใน TreeView)
     Public Class ModuleCfg
         Public Label As String
@@ -978,6 +1124,8 @@ Namespace Jet
             NiceButton("ลบ DTC", 456, 180, 92, AddressOf OnClearDtc, Color.FromArgb(64, 80, 116))
             NiceButton("ดูดไฟล์", 554, 180, 108, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
             NiceButton("อัดไฟล์", 668, 180, 108, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
+            NiceButton("ค่าสด", 782, 180, 82, AddressOf OnLive, Color.FromArgb(20, 140, 120))
+            NiceButton("ประวัติ", 868, 180, 84, AddressOf OnHistory, Color.FromArgb(44, 72, 120))
 
             NiceButton("เปิดไฟล์", 346, 222, 120, AddressOf OnOpenFile, Color.FromArgb(44, 72, 120))
             NiceButton("บันทึกไฟล์", 472, 222, 120, AddressOf OnSaveFile, Color.FromArgb(44, 72, 120))
@@ -1453,6 +1601,15 @@ Namespace Jet
             Return curMod IsNot Nothing AndAlso curMod.Protocol = J2534Device.ISO15765
         End Function
 
+        ' ----- ค่าสด / ประวัติ -----
+        Private Sub OnLive(s As Object, e As EventArgs)
+            If Not dev.IsConnected Then Log("ยังไม่ได้เชื่อมต่อ") : Return
+            Using f As New LiveForm(dev) : f.ShowDialog() : End Using
+        End Sub
+        Private Sub OnHistory(s As Object, e As EventArgs)
+            Using f As New LogForm() : f.ShowDialog() : End Using
+        End Sub
+
         ' ----- ECU info -----
         ' ส่งคำขอ แล้วรอจน byte แรกของผลตรงกับ posByte (จัดการ 0x78 responsePending); คืน Nothing ถ้า negative/timeout
         Private Function Ask(req As Byte(), posByte As Byte, timeout As Integer) As Byte()
@@ -1715,7 +1872,7 @@ Namespace Jet
                 Uds(New Byte() {&H37}, 1500)
                 SetProgress("ดูดไฟล์เสร็จ", 100)
                 Dim d As New SaveFileDialog() : d.Filter = "ECU bin (*.bin)|*.bin" : d.FileName = "read.bin"
-                If d.ShowDialog() = DialogResult.OK Then File.WriteAllBytes(d.FileName, buf.ToArray()) : Log("  บันทึก " & buf.Count & " bytes -> " & d.FileName)
+                If d.ShowDialog() = DialogResult.OK Then File.WriteAllBytes(d.FileName, buf.ToArray()) : Log("  บันทึก " & buf.Count & " bytes -> " & d.FileName) : Hist.Add("ดูดไฟล์ [" & If(curMod IsNot Nothing, curMod.Label, "-") & "] " & buf.Count & " bytes -> " & d.FileName)
             Catch ex As Exception
                 Log("  ผิดพลาด: " & ex.Message)
             Finally
@@ -1789,6 +1946,7 @@ Namespace Jet
                 Uds(New Byte() {&H85, &H1}, 1000)          ' ControlDTCSetting = on
                 SetProgress("อัดไฟล์เสร็จ", 100)
                 Log("  เขียนเสร็จ " & off & "/" & data.Length & " bytes")
+                Hist.Add("อัดไฟล์ [" & If(curMod IsNot Nothing, curMod.Label, "-") & "] " & off & "/" & data.Length & " bytes <- " & od.FileName)
             Catch ex As Exception
                 Log("  ผิดพลาด: " & ex.Message)
             Finally
