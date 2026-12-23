@@ -35,7 +35,7 @@ button{font-family:inherit;border:none;border-radius:10px;color:#fff;font-weight
 button:active{filter:brightness(.85)}
 .seg{display:flex;gap:6px}
 .seg button,.chips button{background:var(--card2);border:1px solid var(--bd);color:var(--dim);font-weight:600}
-.seg button{flex:1}
+.seg button{flex:1;padding:12px 4px;font-size:14px;white-space:nowrap}
 .seg button.on,.chips button.on{background:linear-gradient(180deg,#2d8cff,#1760c8);border-color:#2d8cff;color:#fff}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{min-height:42px;padding:8px 14px;font-size:14px}
@@ -67,6 +67,7 @@ button:active{filter:brightness(.85)}
 .eye{position:relative}
 .eye button{position:absolute;right:4px;top:4px;min-height:40px;padding:6px 12px;background:#233657;font-size:13px}
 .eye input{padding-right:78px}
+.mask{-webkit-text-security:disc;text-security:disc}
 </style>
 </head>
 <body>
@@ -86,6 +87,7 @@ button:active{filter:brightness(.85)}
     <div class="seg" id="prod">
       <button data-p="honda" class="on">Honda App</button>
       <button data-p="flash">Jet Flash</button>
+      <button data-p="remap">ECU Remap</button>
     </div>
 
     <div class="seg hide" id="fmt" style="margin-top:8px">
@@ -173,6 +175,15 @@ button:active{filter:brightness(.85)}
     </div>
 
     <div class="card">
+      <h2>กุญแจกลาง Jet ECU Remap (ECDSA P-256)</h2>
+      <label for="esec">กุญแจส่วนตัวจาก LicenseMaker (วางได้ทั้งแบบ PEM / base64 / JWK / hex 64 ตัว)</label>
+      <div class="eye"><textarea id="esec" class="mask" autocomplete="off" spellcheck="false" placeholder="วางกุญแจที่นี่" style="min-height:84px;padding-right:78px"></textarea><button type="button" id="eShow">แสดง</button></div>
+      <div class="st" id="est"></div>
+      <div class="row" style="margin-top:10px"><button class="cp" id="eSave" type="button">บันทึกกุญแจ</button><button class="rd fix" id="eDel" type="button">ลบ</button></div>
+      <div class="hint">เก็บเฉพาะในมือถือเครื่องนี้ · แอปจะตรวจว่าเป็นกุญแจคู่กับกุญแจสาธารณะใน Jet ECU Remap จริง ก่อนบันทึก</div>
+    </div>
+
+    <div class="card">
       <h2>รหัสผ่านเปิดเครื่องมือ</h2>
       <div class="hint" style="margin:0 0 8px" id="pInfo"></div>
       <div id="pSet">
@@ -229,10 +240,13 @@ button:active{filter:brightness(.85)}
   const b64u = (u) => u82b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
   /* ---------- state ---------- */
-  let KEYS = { h: '', f: '', s: '' };       // in memory only (and in storage: plain, or sealed with the passcode)
+  let KEYS = { h: '', f: '', s: '', e: '' };       // in memory only (and in storage: plain, or sealed with the passcode)
   let PASS = '';                     // the passcode while unlocked ('' = no passcode)
   let unlocked = false;
   let prod = 'honda', durSel = '0', fmt = 's';
+  // PUBLIC key of Jet ECU Remap (License.vb PublicKeyB64): the tool refuses a private key that does not belong to it. No secret here.
+  const REMAP_SPKI = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0KF7bRMBwEpP+Z7CzORa1aLoMaZq0sO/AtdSkGgj6uVa8RepTGhPpM6knkoDgVBseFoTOAa76ZS7X01yIQyMAA==';
+  const REMAP_PRODUCT = 'Jet ECU Remap';
   const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); };
 
   /* ---------- passcode vault ---------- */
@@ -276,8 +290,9 @@ button:active{filter:brightness(.85)}
     }
     fs.className = 'st' + (KEYS.f ? ' ok' : ''); fs.textContent = KEYS.f ? '✓ บันทึกแล้ว (' + KEYS.f.length + ' ตัวอักษร)' : 'ยังไม่มีกุญแจ';
     const ss = $('#sst'); ss.className = 'st' + (KEYS.s ? ' ok' : ''); ss.textContent = KEYS.s ? '✓ บันทึกแล้ว (' + KEYS.s.length + ' ตัวอักษร)' : 'ยังไม่มีกุญแจ';
-    $('#noKey').classList.toggle('hide', !!(KEYS.h || KEYS.f || KEYS.s));
-    $('#noPass').classList.toggle('hide', !!PASS || !(KEYS.h || KEYS.f || KEYS.s));
+    const es = $('#est'); es.className = 'st' + (KEYS.e ? ' ok' : ''); es.textContent = KEYS.e ? '✓ บันทึกแล้ว · เป็นคู่กับกุญแจสาธารณะของ Jet ECU Remap' : 'ยังไม่มีกุญแจ';
+    $('#noKey').classList.toggle('hide', !!(KEYS.h || KEYS.f || KEYS.s || KEYS.e));
+    $('#noPass').classList.toggle('hide', !!PASS || !(KEYS.h || KEYS.f || KEYS.s || KEYS.e));
     $('#pSet').classList.toggle('hide', !!PASS); $('#pOn').classList.toggle('hide', !PASS);
     $('#pInfo').textContent = PASS ? '✓ เปิดอยู่ — กุญแจถูกเข้ารหัสในเครื่อง ต้องใส่รหัสผ่านทุกครั้งที่เปิดไฟล์นี้' : (SUBTLE ? 'ยังไม่ได้ตั้ง — กุญแจเก็บแบบไม่เข้ารหัส (แนะนำให้ตั้ง)' : 'เบราว์เซอร์นี้ไม่รองรับการเข้ารหัส (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)');
     if (!SUBTLE) $('#pSet').classList.add('hide');
@@ -289,6 +304,60 @@ button:active{filter:brightness(.85)}
     const now = Math.floor(Date.now() / 1000);
     const payload = enc.encode(JSON.stringify({ d: dev, n: name, e: days ? now + days * 86400 : 0, i: now }));
     return { lic: b64u(payload) + '.' + b64u(nacl.sign.detached(payload, kp.secretKey)), exp: days ? (now + days * 86400) * 1000 : 0, okKey: u82hex(kp.publicKey) === PUB_HEX };
+  }
+  /* ---------- Jet ECU Remap: ECDSA P-256 / SHA-256, key = "JET1-" + b64url(payload) + "." + b64url(r||s) ---------- */
+  const spkiPoint = () => b642u8(REMAP_SPKI).slice(-65);                       // 04 || X || Y
+  function derTlv(b, p) {                                                      // minimal DER reader → {tag, s, e}
+    const tag = b[p]; let l = b[p + 1], q = p + 2;
+    if (l & 0x80) { const n = l & 0x7f; l = 0; for (let i = 0; i < n; i++) l = l * 256 + b[q++]; }
+    if (q + l > b.length) throw new Error('der');
+    return { tag, s: q, e: q + l };
+  }
+  function privFromDer(b) {                                                    // PKCS#8 or SEC1 (EC PRIVATE KEY) → 32-byte d
+    const top = derTlv(b, 0); if (top.tag !== 0x30) throw new Error('der');
+    const v = derTlv(b, top.s); if (v.tag !== 0x02) throw new Error('der');
+    const ver = b[v.s];
+    if (ver === 1) { const o = derTlv(b, v.e); if (o.tag !== 0x04) throw new Error('der'); return b.slice(o.s, o.e); }      // SEC1
+    if (ver === 0) {                                                                                                          // PKCS#8
+      const alg = derTlv(b, v.e), oct = derTlv(b, alg.e); if (oct.tag !== 0x04) throw new Error('der');
+      return privFromDer(b.slice(oct.s, oct.e));
+    }
+    throw new Error('der');
+  }
+  const b64any = (t) => { t = t.replace(/-/g, '+').replace(/_/g, '/'); return b642u8(t.padEnd(Math.ceil(t.length / 4) * 4, '=')); };
+  function parseEcPriv(txt) {                                                  // → 64 hex chars (d), or '' when the text is not a P-256 private key
+    try {
+      let t = String(txt || '').trim(); if (!t) return '';
+      let d;
+      if (t[0] === '{') d = b64any(String(JSON.parse(t).d));
+      else {
+        t = t.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+        if (/^[0-9a-fA-F]{64}$/.test(t)) d = hex2u8(t.toLowerCase());
+        else { const b = b64any(t); d = b.length === 32 ? b : privFromDer(b); }
+      }
+      if (d.length > 32) { if (d.length === 33 && d[0] === 0) d = d.slice(1); else return ''; }
+      const out = new Uint8Array(32); out.set(d, 32 - d.length);
+      return u82hex(out);
+    } catch (e) { return ''; }
+  }
+  let remapKeyCache = null;
+  async function remapSignKey(dHex) {
+    if (remapKeyCache && remapKeyCache.d === dHex) return remapKeyCache.k;
+    const pt = spkiPoint();
+    const k = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: b64u(hex2u8(dHex)), x: b64u(pt.slice(1, 33)), y: b64u(pt.slice(33)), ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    remapKeyCache = { d: dHex, k }; return k;
+  }
+  async function remapSign(dHex, bytes) { return new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await remapSignKey(dHex), bytes)); }
+  async function remapSelfTest(dHex) {                          // the private key must really be the partner of the Jet ECU Remap public key
+    const msg = enc.encode('jet-selftest-' + Date.now()), sig = await remapSign(dHex, msg);
+    const pub = await crypto.subtle.importKey('spki', b642u8(REMAP_SPKI), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, msg);
+  }
+  async function issueRemap(dev, name, days) {
+    let exp = '0', expMs = 0;
+    if (days) { const d = dateKey(days); exp = d.s; expMs = new Date(d.ms).setHours(23, 59, 59, 0); }
+    const payload = enc.encode(dev.replace(/-/g, '') + '|' + REMAP_PRODUCT + '|' + exp + '|' + String(name).replace(/[|\r\n]+/g, ' ').trim());
+    return { lic: 'JET1-' + b64u(payload) + '.' + b64u(await remapSign(KEYS.e, payload)), exp: expMs, okKey: true };
   }
   const SECRET_RE = /^[A-Za-z0-9_-]{16,128}$/;
   const dateKey = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return { ms: d.getTime(), s: d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') }; };
@@ -318,12 +387,13 @@ button:active{filter:brightness(.85)}
   /* ---------- UI: form ---------- */
   function fmtDev(v) {
     if (prod === 'honda') { v = String(v).toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 10); return v.length > 5 ? v.slice(0, 5) + '-' + v.slice(5) : v; }
+    if (prod === 'remap') return String(v).toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 16).replace(/(.{4})(?=.)/g, '$1-');
     return String(v).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16);
   }
   function setProd(p) {
     prod = p; $$('#prod button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
-    $('#devL').textContent = p === 'honda' ? 'รหัสเครื่อง (ลูกค้าส่งมา เช่น 326E2-26C26)' : 'รหัสเครื่อง / Machine ID (ลูกค้าส่งมา เช่น 20B1651A)';
-    $('#dev').placeholder = p === 'honda' ? 'XXXXX-XXXXX' : 'XXXXXXXX';
+    $('#devL').textContent = p === 'honda' ? 'รหัสเครื่อง (ลูกค้าส่งมา เช่น 326E2-26C26)' : p === 'remap' ? 'รหัสเครื่อง Jet ECU Remap (ลูกค้าส่งมา เช่น 3A7F-91C2-04BD-E8F1)' : 'รหัสเครื่อง / Machine ID (ลูกค้าส่งมา เช่น 20B1651A)';
+    $('#dev').placeholder = p === 'honda' ? 'XXXXX-XXXXX' : p === 'remap' ? 'XXXX-XXXX-XXXX-XXXX' : 'XXXXXXXX';
     $('#fmt').classList.toggle('hide', p !== 'honda'); setFmt(fmt, true);
     $('#dev').value = fmtDev($('#dev').value); saveUi();
   }
@@ -346,6 +416,10 @@ button:active{filter:brightness(.85)}
       if (fmt === 's' && !SUBTLE) { showErr('#err', 'เบราว์เซอร์นี้ออกคีย์สั้นไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); return; }
       if (fmt === 'l' && !KEYS.h) { showErr('#err', 'ยังไม่ได้ใส่กุญแจ Honda App (คีย์ยาว) — แตะ ⚙ แล้ววางกุญแจก่อน'); return; }
       if (!/^[0-9A-F]{5}-[0-9A-F]{5}$/.test(dev)) { showErr('#err', 'รหัสเครื่องของ Honda App ต้องเป็นตัวอักษร 0–9 / A–F รวม 10 ตัว เช่น 326E2-26C26'); return; }
+    } else if (prod === 'remap') {
+      if (!KEYS.e) { showErr('#err', 'ยังไม่ได้ใส่กุญแจกลาง Jet ECU Remap — แตะ ⚙ แล้ววางกุญแจก่อน'); return; }
+      if (!SUBTLE) { showErr('#err', 'เบราว์เซอร์นี้ออก License ของ Jet ECU Remap ไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); return; }
+      if (!/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/.test(dev)) { showErr('#err', 'รหัสเครื่องของ Jet ECU Remap ต้องเป็น 16 ตัว (0–9 / A–F) เช่น 3A7F-91C2-04BD-E8F1'); return; }
     } else {
       if (!KEYS.f) { showErr('#err', 'ยังไม่ได้ใส่กุญแจ Jet Flash — แตะ ⚙ แล้ววางกุญแจก่อน'); return; }
       if (!SUBTLE) { showErr('#err', 'เบราว์เซอร์นี้ออก License ของ Jet Flash ไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); return; }
@@ -353,11 +427,11 @@ button:active{filter:brightness(.85)}
     }
     if (Number.isNaN(days)) { showErr('#err', 'ใส่จำนวนวันเป็นตัวเลข 1–3650'); return; }
     let r;
-    try { r = prod === 'honda' ? (fmt === 's' ? await issueHondaShort(dev, days) : issueHonda(dev, name, days)) : await issueFlash(dev, days); }
+    try { r = prod === 'honda' ? (fmt === 's' ? await issueHondaShort(dev, days) : issueHonda(dev, name, days)) : prod === 'remap' ? await issueRemap(dev, name, days) : await issueFlash(dev, days); }
     catch (e) { showErr('#err', 'ออก License ไม่สำเร็จ: ' + (e && e.message || e)); return; }
     $('#dev').value = dev;
     $('#out').value = r.lic; $('#out').style.height = 'auto';
-    $('#resMeta').textContent = (prod === 'honda' ? (fmt === 's' ? 'Honda App (คีย์สั้น)' : 'Honda App (คีย์ยาว)') : 'Jet Flash') + ' · ' + dev + (name ? ' · ' + name : '') + ' · ' + (r.exp ? 'หมดอายุ ' + fmtDate(r.exp) : 'ถาวร');
+    $('#resMeta').textContent = (prod === 'honda' ? (fmt === 's' ? 'Honda App (คีย์สั้น)' : 'Honda App (คีย์ยาว)') : prod === 'remap' ? 'Jet ECU Remap' : 'Jet Flash') + ' · ' + dev + (name ? ' · ' + name : '') + ' · ' + (r.exp ? 'หมดอายุ ' + fmtDate(r.exp) : 'ถาวร');
     showErr('#resWarn', r.okKey ? '' : '⚠ กุญแจที่ใส่ไม่ตรงกับกุญแจสาธารณะในแอป — License นี้จะใช้ไม่ได้');
     $('#res').classList.remove('hide'); $('#out').style.height = Math.max(96, $('#out').scrollHeight + 4) + 'px'; $('#res').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     saveHist({ t: new Date().toISOString(), p: prod, m: prod === 'honda' ? fmt : '', d: dev, n: name, k: String(days || 0), l: r.lic });
@@ -370,7 +444,7 @@ button:active{filter:brightness(.85)}
   function renderHist() {
     const h = getHist();
     $('#hist').innerHTML = h.length ? h.slice(0, 40).map((x, i) =>
-      '<div class="hrow"><div class="l1"><span class="tag' + (x.p === 'flash' ? ' f' : '') + '">' + (x.p === 'flash' ? 'Jet Flash' : x.m === 's' ? 'Honda · สั้น' : 'Honda App') + '</span><b>' + esc(x.n || '-') + '</b></div>' +
+      '<div class="hrow"><div class="l1"><span class="tag' + (x.p === 'flash' || x.p === 'remap' ? ' f' : '') + '">' + (x.p === 'flash' ? 'Jet Flash' : x.p === 'remap' ? 'ECU Remap' : x.m === 's' ? 'Honda · สั้น' : 'Honda App') + '</span><b>' + esc(x.n || '-') + '</b></div>' +
       '<div class="l2">' + esc((x.t || '').slice(0, 10)) + ' · ' + esc(x.d) + ' · ' + esc(durLabel(x.k)) + '<br>' + esc(String(x.l).length > 44 ? String(x.l).slice(0, 44) + '…' : x.l) + '</div>' +
       '<div class="b"><button class="gr" data-hc="' + i + '">คัดลอก</button><button class="gr" data-hr="' + i + '">ออกใหม่ (ต่ออายุ)</button></div></div>').join('') +
       (h.length > 40 ? '<div class="hint">แสดง 40 รายการล่าสุด จาก ' + h.length + ' · "คัดลอกประวัติทั้งหมด" ใน ⚙ ได้ครบ</div>' : '')
@@ -409,13 +483,21 @@ button:active{filter:brightness(.85)}
     KEYS.s = v; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล');
     $('#sNewV').textContent = v; $('#sNew').classList.remove('hide'); renderKeyState();
   }
+  async function saveRemap() {
+    const d = parseEcPriv($('#esec').value), st = $('#est');
+    if (!d) { st.className = 'st bad'; st.textContent = '✗ อ่านกุญแจไม่ออก — ต้องเป็นกุญแจส่วนตัว ECDSA P-256 (PEM / base64 / JWK / hex 64 ตัว) ตรวจว่าคัดลอกครบ'; return; }
+    if (!SUBTLE) { st.className = 'st bad'; st.textContent = '✗ เบราว์เซอร์นี้ไม่รองรับ ECDSA (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'; return; }
+    let ok = false; try { ok = await remapSelfTest(d); } catch (e) { ok = false; }
+    if (!ok) { st.className = 'st bad'; st.textContent = '✗ กุญแจนี้ไม่ใช่คู่กับกุญแจสาธารณะของ Jet ECU Remap — ตรวจว่าวางกุญแจกลางจาก LicenseMaker ถูกไฟล์'; return; }
+    KEYS.e = d; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล'); $('#esec').value = ''; renderKeyState();
+  }
   async function saveFlash() {
     const f = $('#fsec').value.trim();
     if (f.length < 6) { $('#fst').className = 'st bad'; $('#fst').textContent = '✗ SECRET สั้นเกินไป — ตรวจว่าคัดลอกครบ'; return; }
     KEYS.f = f; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล'); $('#fsec').value = ''; renderKeyState();
   }
   async function delKey(which) {
-    if (!confirm(which === 'h' ? 'ลบกุญแจ Honda App (คีย์ยาว) ออกจากเครื่องนี้?' : which === 's' ? 'ลบ SECRET คีย์สั้นของ Honda App ออกจากเครื่องนี้?' : 'ลบกุญแจ Jet Flash ออกจากเครื่องนี้?')) return;
+    if (!confirm(which === 'h' ? 'ลบกุญแจ Honda App (คีย์ยาว) ออกจากเครื่องนี้?' : which === 's' ? 'ลบ SECRET คีย์สั้นของ Honda App ออกจากเครื่องนี้?' : which === 'e' ? 'ลบกุญแจกลาง Jet ECU Remap ออกจากเครื่องนี้?' : 'ลบกุญแจ Jet Flash ออกจากเครื่องนี้?')) return;
     KEYS[which] = ''; if (which === 's') $('#sNew').classList.add('hide'); await persist(); renderKeyState();
   }
   async function setPass() {
@@ -433,12 +515,12 @@ button:active{filter:brightness(.85)}
   /* ---------- lock ---------- */
   async function tryUnlock() {
     showErr('#lerr', ''); const p = $('#lp').value; if (!p) return;
-    try { KEYS = Object.assign({ h: '', f: '', s: '' }, await unseal(p, JSON.parse(LS.get('jl.vault')))); PASS = p; unlocked = true; $('#lp').value = ''; $('#lock').classList.add('hide'); renderKeyState(); }
+    try { KEYS = Object.assign({ h: '', f: '', s: '', e: '' }, await unseal(p, JSON.parse(LS.get('jl.vault')))); PASS = p; unlocked = true; $('#lp').value = ''; $('#lock').classList.add('hide'); renderKeyState(); }
     catch (e) { showErr('#lerr', 'รหัสผ่านไม่ถูกต้อง'); }
   }
   function forgot() {
     if (!confirm('ล้างกุญแจและรหัสผ่านในเครื่องนี้? (ประวัติยังอยู่ ต้องวางกุญแจใหม่อีกครั้ง)')) return;
-    LS.del('jl.vault'); LS.del('jl.keys'); KEYS = { h: '', f: '', s: '' }; PASS = ''; unlocked = true; $('#lock').classList.add('hide'); renderKeyState();
+    LS.del('jl.vault'); LS.del('jl.keys'); KEYS = { h: '', f: '', s: '', e: '' }; PASS = ''; unlocked = true; $('#lock').classList.add('hide'); renderKeyState();
   }
 
   /* ---------- wiring ---------- */
@@ -460,13 +542,15 @@ button:active{filter:brightness(.85)}
   $('#sSave').addEventListener('click', saveShort); $('#sGen').addEventListener('click', genShort); $('#sDel').addEventListener('click', () => delKey('s'));
   $('#sCopy').addEventListener('click', () => copyText($('#sNewV').textContent));
   $('#sShow').addEventListener('click', () => { if (!KEYS.s) { toast('ยังไม่มี SECRET ที่บันทึกไว้'); return; } $('#sNewV').textContent = KEYS.s; $('#sNew').classList.remove('hide'); });
+  $('#eSave').addEventListener('click', saveRemap); $('#eDel').addEventListener('click', () => delKey('e'));
+  $('#eShow').addEventListener('click', () => { const t = $('#esec'); t.classList.toggle('mask'); $('#eShow').textContent = t.classList.contains('mask') ? 'แสดง' : 'ซ่อน'; });
   $('#hSave').addEventListener('click', saveHonda); $('#fSave').addEventListener('click', saveFlash);
   $('#hDel').addEventListener('click', () => delKey('h')); $('#fDel').addEventListener('click', () => delKey('f'));
   $('#pSave').addEventListener('click', setPass); $('#pOff').addEventListener('click', offPass);
   $$('[data-eye]').forEach((b) => b.addEventListener('click', () => { const i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'แสดง' : 'ซ่อน'; }));
   $('#hCopy').addEventListener('click', () => {
     const h = getHist(); if (!h.length) { toast('ยังไม่มีประวัติ'); return; }
-    copyText(h.map((x) => [(x.t || '').slice(0, 10), x.p === 'flash' ? 'Jet Flash' : x.m === 's' ? 'Honda (สั้น)' : 'Honda App', x.d, x.n || '-', durLabel(x.k), x.l].join('\t')).join('\n'));
+    copyText(h.map((x) => [(x.t || '').slice(0, 10), x.p === 'flash' ? 'Jet Flash' : x.p === 'remap' ? 'ECU Remap' : x.m === 's' ? 'Honda (สั้น)' : 'Honda App', x.d, x.n || '-', durLabel(x.k), x.l].join('\t')).join('\n'));
   });
   $('#hClear').addEventListener('click', () => { if (confirm('ล้างประวัติทั้งหมดในเครื่องนี้?')) { LS.del('jl.hist'); renderHist(); } });
   $('#lOk').addEventListener('click', tryUnlock); $('#lp').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
@@ -480,10 +564,10 @@ button:active{filter:brightness(.85)}
   };
 
   /* ---------- start ---------- */
-  try { const u = JSON.parse(LS.get('jl.ui') || '{}'); if (u.p === 'flash' || u.p === 'honda') prod = u.p; if (u.f === 's' || u.f === 'l') fmt = u.f; if (['0', '30', '90', '180', '365', 'x'].includes(u.d)) durSel = u.d; } catch (e) { /* defaults */ }
+  try { const u = JSON.parse(LS.get('jl.ui') || '{}'); if (u.p === 'flash' || u.p === 'honda' || u.p === 'remap') prod = u.p; if (u.f === 's' || u.f === 'l') fmt = u.f; if (['0', '30', '90', '180', '365', 'x'].includes(u.d)) durSel = u.d; } catch (e) { /* defaults */ }
   setProd(prod); setDur(durSel); renderHist();
   if (hasVault()) { if (SUBTLE) { $('#lock').classList.remove('hide'); setTimeout(() => $('#lp').focus(), 100); } else { $('#lock').classList.remove('hide'); showErr('#lerr', 'เบราว์เซอร์นี้เปิดกุญแจที่เข้ารหัสไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); } }
-  else { try { KEYS = Object.assign({ h: '', f: '', s: '' }, JSON.parse(LS.get('jl.keys') || '{}')); } catch (e) { KEYS = { h: '', f: '', s: '' }; } unlocked = true; renderKeyState(); }
+  else { try { KEYS = Object.assign({ h: '', f: '', s: '', e: '' }, JSON.parse(LS.get('jl.keys') || '{}')); } catch (e) { KEYS = { h: '', f: '', s: '', e: '' }; } unlocked = true; renderKeyState(); }
 })();
 </script>
 </body>
