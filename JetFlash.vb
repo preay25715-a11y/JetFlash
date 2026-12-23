@@ -1477,6 +1477,59 @@ Namespace Jet
         End Sub
     End Class
 
+    ' ===================== ComboBox ธีมมืด (วาดทั้งกล่องเอง — Windows วาดช่องปิดเป็นสีขาวเสมอ) =====================
+    Public Class DarkCombo
+        Inherits ComboBox
+        Private hover As Boolean = False
+        Public Sub New()
+            DropDownStyle = ComboBoxStyle.DropDownList : DrawMode = DrawMode.OwnerDrawFixed : FlatStyle = FlatStyle.Flat
+            BackColor = Color.FromArgb(18, 28, 48) : ForeColor = Color.White
+        End Sub
+        Protected Overrides Sub WndProc(ByRef m As Message)
+            MyBase.WndProc(m)
+            If m.Msg = &HF OrElse m.Msg = &H14 Then PaintBox()   ' WM_PAINT / WM_ERASEBKGND
+        End Sub
+        Private Sub PaintBox()
+            If Not IsHandleCreated OrElse Width <= 0 OrElse Height <= 0 Then Return
+            Using g = Graphics.FromHwnd(Handle)
+                Dim r = ClientRectangle
+                Using bg As New SolidBrush(BackColor) : g.FillRectangle(bg, r) : End Using
+                Dim t = If(SelectedIndex >= 0, GetItemText(SelectedItem), "")
+                Dim tr As New Rectangle(8, 0, Math.Max(0, r.Width - 38), r.Height)
+                TextRenderer.DrawText(g, t, Font, tr, If(Enabled, ForeColor, Color.Gray), TextFormatFlags.Left Or TextFormatFlags.VerticalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
+                Dim ar As New Rectangle(r.Width - 28, 1, 27, r.Height - 2)
+                Using ab As New SolidBrush(If(hover OrElse DroppedDown, Color.FromArgb(30, 111, 224), Color.FromArgb(30, 46, 78))) : g.FillRectangle(ab, ar) : End Using
+                Dim cx = ar.X + ar.Width \ 2 : Dim cy = r.Height \ 2
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                Using tb As New SolidBrush(Color.White)
+                    g.FillPolygon(tb, New Point() {New Point(cx - 5, cy - 2), New Point(cx + 5, cy - 2), New Point(cx, cy + 4)})
+                End Using
+                g.SmoothingMode = Drawing2D.SmoothingMode.None
+                Using pn As New Pen(If(Focused OrElse DroppedDown, Color.FromArgb(45, 140, 255), Color.FromArgb(48, 84, 148)))
+                    g.DrawRectangle(pn, 0, 0, r.Width - 1, r.Height - 1)
+                End Using
+            End Using
+        End Sub
+        Protected Overrides Sub OnMouseEnter(e As EventArgs)
+            MyBase.OnMouseEnter(e) : hover = True : Invalidate()
+        End Sub
+        Protected Overrides Sub OnMouseLeave(e As EventArgs)
+            MyBase.OnMouseLeave(e) : hover = False : Invalidate()
+        End Sub
+        Protected Overrides Sub OnSelectedIndexChanged(e As EventArgs)
+            MyBase.OnSelectedIndexChanged(e) : Invalidate()
+        End Sub
+        Protected Overrides Sub OnDropDownClosed(e As EventArgs)
+            MyBase.OnDropDownClosed(e) : Invalidate()
+        End Sub
+        Protected Overrides Sub OnGotFocus(e As EventArgs)
+            MyBase.OnGotFocus(e) : Invalidate()
+        End Sub
+        Protected Overrides Sub OnLostFocus(e As EventArgs)
+            MyBase.OnLostFocus(e) : Invalidate()
+        End Sub
+    End Class
+
     Public Class MainForm
         Inherits Form
         Private dev As J2534Device
@@ -1612,7 +1665,7 @@ Namespace Jet
 
             ' ===== แถบล่าง =====
             lblStatus = New Label() : lblStatus.SetBounds(20, Me.ClientSize.Height - 40, 420, 24) : lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font(UiFont, 9) : lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
-            lblLic = New Label() : lblLic.SetBounds(Me.ClientSize.Width - 520, Me.ClientSize.Height - 40, 230, 22) : lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font(UiFont, 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight : lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
+            lblLic = New Label() : lblLic.SetBounds(Me.ClientSize.Width - 560, Me.ClientSize.Height - 42, 270, 26) : lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font(UiFont, 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight : lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
             Dim bUpd = NiceButton("ตรวจอัปเดต", Me.ClientSize.Width - 278, Me.ClientSize.Height - 44, 128, AddressOf OnCheckUpdate, Color.FromArgb(44, 72, 120)) : bUpd.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
             Dim bSet = NiceButton("ตั้งค่า", Me.ClientSize.Width - 142, Me.ClientSize.Height - 44, 128, AddressOf OnSettings, Color.FromArgb(30, 111, 224)) : bSet.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
 
@@ -1635,11 +1688,11 @@ Namespace Jet
             Dim l As New Label() : l.Text = text : l.ForeColor = col : l.Font = New Font(UiFont, 11, FontStyle.Bold) : l.SetBounds(x, y, 276, 24) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
         End Function
         Private Function SubLbl(cont As Control, text As String, x As Integer, y As Integer) As Label
-            Dim l As New Label() : l.Text = text : l.ForeColor = Color.FromArgb(150, 185, 220) : l.Font = New Font(UiFont, 9.5F) : l.SetBounds(x, y, 276, 20) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
+            Dim l As New Label() : l.Text = text : l.ForeColor = Color.FromArgb(150, 185, 220) : l.Font = New Font(UiFont, 9.5F) : l.SetBounds(x, y, 276, 22) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
         End Function
         Private Function ThemeCombo(cont As Control, x As Integer, y As Integer, w As Integer) As ComboBox
-            Dim c As New ComboBox() : c.DropDownStyle = ComboBoxStyle.DropDownList : c.FlatStyle = FlatStyle.Flat
-            c.DrawMode = DrawMode.OwnerDrawFixed : c.ItemHeight = 22 : c.Font = New Font(UiFont, 9.5F)
+            Dim c As New DarkCombo()
+            c.ItemHeight = 22 : c.Font = New Font(UiFont, 9.5F)
             c.BackColor = Color.FromArgb(18, 28, 48) : c.ForeColor = Color.White : c.SetBounds(x, y, w, 28)
             AddHandler c.DrawItem, AddressOf DrawComboItem
             cont.Controls.Add(c) : Return c
