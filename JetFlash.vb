@@ -452,7 +452,6 @@ Namespace Jet
         End Sub
     End Class
 
-    ' ===================== จูนไฟล์ (Remap Tuning แบบโปรไฟล์ร้านกำหนดเอง) =====================
 
     ' ค่าตั้งของโมดูล (ผูกกับ node ใน TreeView)
     Public Class ModuleCfg
