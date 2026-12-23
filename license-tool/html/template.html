@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1324">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Jet License — ตัวออก License</title>
+<link rel="icon" href="data:image/webp;base64,@@LOGO@@">
+<style>
+:root{--bg:#060b16;--card:#111f3a;--card2:#0c1830;--line:#2d8cff;--ink:#e8f2ff;--dim:#8fb4d6;--ok:#35d07f;--warn:#ff4d5e;--amber:#ffb84d;--bd:#27406e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:radial-gradient(900px 500px at 50% -10%,#14305c,var(--bg));background-attachment:fixed;color:var(--ink);font:15px/1.45 "Segoe UI",Tahoma,"Noto Sans Thai",sans-serif;min-height:100vh;padding:max(14px,env(safe-area-inset-top)) 14px max(28px,env(safe-area-inset-bottom))}
+.wrap{max-width:560px;margin:0 auto}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.top img{width:42px;height:42px;border-radius:50%;flex:none}
+.top h1{font-size:19px;margin:0;line-height:1.15}
+.top small{color:var(--dim);font-size:12px}
+.top .sp{flex:1}
+.ic{background:var(--card);border:1px solid var(--bd);color:var(--ink);width:44px;height:44px;border-radius:12px;font-size:20px;cursor:pointer;flex:none}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:14px}
+.card h2{font-size:14px;margin:0 0 10px;color:#9ac2ff}
+label{display:block;font-size:13px;color:var(--dim);margin:12px 0 6px}
+label:first-child{margin-top:0}
+input,textarea{width:100%;background:var(--card2);border:1px solid var(--bd);border-radius:10px;color:var(--ink);padding:12px;font-size:16px;outline:none;min-height:48px;font-family:inherit}
+input:focus,textarea:focus{border-color:var(--line)}
+input::placeholder{color:#5f7ea6}
+textarea{resize:vertical;min-height:96px;font-family:Consolas,"Courier New",monospace;letter-spacing:.5px;word-break:break-all}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.row .fix{flex:none}
+button{font-family:inherit;border:none;border-radius:10px;color:#fff;font-weight:700;font-size:15px;padding:12px 16px;min-height:48px;cursor:pointer}
+button:active{filter:brightness(.85)}
+.seg{display:flex;gap:6px}
+.seg button,.chips button{background:var(--card2);border:1px solid var(--bd);color:var(--dim);font-weight:600}
+.seg button{flex:1}
+.seg button.on,.chips button.on{background:linear-gradient(180deg,#2d8cff,#1760c8);border-color:#2d8cff;color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:42px;padding:8px 14px;font-size:14px}
+.gen{width:100%;margin-top:16px;background:linear-gradient(180deg,#2d8cff,#1760c8);font-size:17px;min-height:54px}
+.cp{background:linear-gradient(180deg,#35d07f,#1f9a5b)}
+.sh{background:linear-gradient(180deg,#06c755,#04a047)}
+.gr{background:#233657;color:#cfe3ff}
+.rd{background:linear-gradient(180deg,#ff6a78,#d2394a)}
+.hint{font-size:12px;color:var(--dim);margin-top:6px}
+.err{color:#ffd6da;background:rgba(255,77,94,.14);border:1px solid var(--warn);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:14px}
+.okb{color:#d6ffe8;background:rgba(53,208,127,.12);border:1px solid var(--ok);border-radius:10px;padding:10px 12px;font-size:13px}
+.amb{color:#ffe9c4;background:rgba(255,184,77,.12);border:1px solid var(--amber);border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:14px}
+.hide{display:none!important}
+.meta{font-size:13px;color:var(--dim);margin:8px 0}
+.hrow{border-top:1px solid #1b2c4d;padding:10px 0}
+.hrow:first-of-type{border-top:none}
+.hrow .l1{display:flex;gap:8px;align-items:center;font-size:13px}
+.hrow .tag{font-size:11px;padding:2px 8px;border-radius:99px;background:#1c3a6b;color:#bcd8ff;white-space:nowrap}
+.hrow .tag.f{background:#4a2a6b;color:#e3c8ff}
+.hrow .l2{font-family:Consolas,monospace;font-size:12px;color:var(--dim);margin:4px 0;word-break:break-all}
+.hrow .b{display:flex;gap:6px}
+.hrow .b button{min-height:38px;padding:6px 12px;font-size:13px;flex:none}
+.sheet{position:fixed;inset:0;background:var(--bg);overflow:auto;z-index:20;padding:max(14px,env(safe-area-inset-top)) 14px 40px}
+.sheet .wrap{padding-bottom:30px}
+.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#0b2a1a;border:1px solid var(--ok);color:#d6ffe8;padding:10px 18px;border-radius:99px;font-size:14px;z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+.st{font-size:13px;margin-top:8px}
+.st.ok{color:var(--ok)}.st.bad{color:#ff8b97}
+.eye{position:relative}
+.eye button{position:absolute;right:4px;top:4px;min-height:40px;padding:6px 12px;background:#233657;font-size:13px}
+.eye input{padding-right:78px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="top">
+    <img alt="" src="data:image/webp;base64,@@LOGO@@">
+    <div><h1>Jet License</h1><small>ตัวออก License · เปรียวจูนเนอร์</small></div>
+    <div class="sp"></div>
+    <button class="ic" id="bSet" aria-label="ตั้งค่า">⚙</button>
+  </div>
+
+  <div class="amb hide" id="noKey">ยังไม่ได้ใส่กุญแจ — แตะ ⚙ แล้ววางกุญแจครั้งเดียว (เก็บไว้ในมือถือเครื่องนี้)</div>
+  <div class="amb hide" id="noPass">กุญแจตอนนี้เก็บแบบไม่เข้ารหัส ถ้ามือถือหายหรือมีคนอื่นเปิดไฟล์นี้ได้ กุญแจอาจรั่ว — แตะ ⚙ แล้วตั้ง <b>รหัสผ่าน</b> เพื่อเข้ารหัสกุญแจ (แนะนำ)</div>
+
+  <div class="card">
+    <h2>ออก License</h2>
+    <div class="seg" id="prod">
+      <button data-p="honda" class="on">Honda App</button>
+      <button data-p="flash">Jet Flash</button>
+    </div>
+
+    <div class="seg hide" id="fmt" style="margin-top:8px">
+      <button data-f="s" class="on">คีย์สั้น</button>
+      <button data-f="l">คีย์ยาว (เดิม)</button>
+    </div>
+    <div class="hint" id="fmtHint"></div>
+
+    <label for="dev" id="devL">รหัสเครื่อง (ลูกค้าส่งมา เช่น 326E2-26C26)</label>
+    <div class="row">
+      <input id="dev" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX" inputmode="text">
+      <button class="gr fix" id="bPaste" type="button">วาง</button>
+    </div>
+
+    <label for="cust">ชื่อลูกค้า / ร้าน</label>
+    <input id="cust" autocomplete="off" placeholder="เช่น ร้านสมชายจูน">
+
+    <label>อายุ License</label>
+    <div class="chips" id="dur">
+      <button data-d="0" class="on">ถาวร</button>
+      <button data-d="30">30 วัน</button>
+      <button data-d="90">90 วัน</button>
+      <button data-d="180">180 วัน</button>
+      <button data-d="365">1 ปี</button>
+      <button data-d="x">กำหนดเอง</button>
+    </div>
+    <div id="xdays" class="hide" style="margin-top:8px"><input id="xd" type="number" inputmode="numeric" min="1" max="3650" placeholder="จำนวนวัน เช่น 45"></div>
+
+    <div class="err hide" id="err"></div>
+    <button class="gen" id="bGen" type="button">ออก License</button>
+  </div>
+
+  <div class="card hide" id="res">
+    <h2>License (ส่งให้ลูกค้า)</h2>
+    <textarea id="out" readonly></textarea>
+    <div class="meta" id="resMeta"></div>
+    <div class="err hide" id="resWarn"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="cp" id="bCopy" type="button">คัดลอก</button>
+      <button class="sh" id="bShare" type="button">ส่งต่อ (LINE ฯลฯ)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>ประวัติที่ออกในเครื่องนี้</h2>
+    <div id="hist"></div>
+  </div>
+  <div class="hint" style="text-align:center">ไฟล์นี้ไม่มีกุญแจลับอยู่ข้างใน · ทำงานออฟไลน์ ไม่ส่งข้อมูลออกอินเทอร์เน็ต · v@@VERSION@@</div>
+</div>
+
+<!-- settings -->
+<div class="sheet hide" id="set">
+  <div class="wrap">
+    <div class="top"><div><h1>ตั้งค่า</h1><small>กุญแจ · รหัสผ่าน · ประวัติ</small></div><div class="sp"></div><button class="ic" id="bClose" aria-label="ปิด">✕</button></div>
+
+    <div class="card">
+      <h2>กุญแจ Honda App — คีย์สั้น (ใหม่)</h2>
+      <label for="ssec">SECRET ของ Honda App (ตัวอักษร A–Z a–z 0–9 _ - ยาว 16–128 ตัว)</label>
+      <div class="eye"><input id="ssec" type="password" autocomplete="off" spellcheck="false" placeholder="วาง SECRET หรือกด สร้างใหม่"><button type="button" data-eye="ssec">แสดง</button></div>
+      <div class="st" id="sst"></div>
+      <button class="gr" id="sShow" type="button" style="width:100%;margin-top:8px">แสดง / คัดลอก SECRET ที่บันทึกไว้</button>
+      <div class="row" style="margin-top:10px"><button class="cp" id="sSave" type="button">บันทึกกุญแจ</button><button class="gr fix" id="sGen" type="button">สร้างใหม่</button><button class="rd fix" id="sDel" type="button">ลบ</button></div>
+      <div id="sNew" class="hide" style="margin-top:10px">
+        <div class="okb"><b>SECRET ของ Honda App (คัดลอกไปใส่ GitHub และเก็บไว้ที่ปลอดภัย):</b><br><span id="sNewV" style="font-family:Consolas,monospace;word-break:break-all"></span></div>
+        <button class="gr" id="sCopy" type="button" style="width:100%;margin-top:8px">คัดลอก SECRET</button>
+        <div class="hint">ต้องนำค่านี้ไปใส่ที่ GitHub ของ Jet_HONDA_APP → Settings → Secrets and variables → Actions → New repository secret ชื่อ <b>HONDA_LICENSE_SECRET</b> แล้วให้ปล่อยแอปรุ่นใหม่ (v1.6.21) คีย์สั้นถึงจะใช้ได้ · ห้ามใส่ในโค้ด/ไฟล์ที่อัปขึ้น GitHub</div>
+      </div>
+      <div class="hint">คีย์สั้นต้องมี SECRET ตัวเดียวกันอยู่ในแอป (ใส่ตอนบิลด์) — ใครแกะ APK ก็อาจเห็นได้ ต่างจากคีย์ยาวที่แอปมีแค่กุญแจสาธารณะ ใช้ SECRET แยกจากของ Jet Flash</div>
+    </div>
+
+    <div class="card">
+      <h2>กุญแจ Honda App — คีย์ยาว (Ed25519 เดิม)</h2>
+      <label for="hseed">กุญแจลับ (Private seed 64 ตัวอักษร จากไฟล์ JET_LICENSE_PRIVATE_SEED.txt)</label>
+      <div class="eye"><input id="hseed" type="password" autocomplete="off" spellcheck="false" placeholder="วางกุญแจที่นี่"><button type="button" data-eye="hseed">แสดง</button></div>
+      <div class="st" id="hst"></div>
+      <div class="row" style="margin-top:10px"><button class="cp" id="hSave" type="button">บันทึกกุญแจ</button><button class="rd fix" id="hDel" type="button">ลบ</button></div>
+    </div>
+
+    <div class="card">
+      <h2>กุญแจ Jet Flash</h2>
+      <label for="fsec">SECRET ของ Jet Flash (ตัวเดียวกับในโปรแกรม Jet Flash)</label>
+      <div class="eye"><input id="fsec" type="password" autocomplete="off" spellcheck="false" placeholder="วางข้อความ SECRET ที่นี่"><button type="button" data-eye="fsec">แสดง</button></div>
+      <div class="st" id="fst"></div>
+      <div class="row" style="margin-top:10px"><button class="cp" id="fSave" type="button">บันทึกกุญแจ</button><button class="rd fix" id="fDel" type="button">ลบ</button></div>
+    </div>
+
+    <div class="card">
+      <h2>รหัสผ่านเปิดเครื่องมือ</h2>
+      <div class="hint" style="margin:0 0 8px" id="pInfo"></div>
+      <div id="pSet">
+        <input id="p1" type="password" autocomplete="new-password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 4 ตัว)">
+        <input id="p2" type="password" autocomplete="new-password" placeholder="พิมพ์ซ้ำอีกครั้ง" style="margin-top:8px">
+        <button class="cp" id="pSave" type="button" style="width:100%;margin-top:10px">ตั้งรหัสผ่านและเข้ารหัสกุญแจ</button>
+      </div>
+      <div id="pOn" class="hide"><button class="gr" id="pOff" type="button" style="width:100%">เอารหัสผ่านออก (กุญแจกลับเป็นไม่เข้ารหัส)</button></div>
+      <div class="err hide" id="perr"></div>
+    </div>
+
+    <div class="card">
+      <h2>ประวัติ</h2>
+      <div class="row"><button class="gr" id="hCopy" type="button">คัดลอกประวัติทั้งหมด</button><button class="rd" id="hClear" type="button">ล้างประวัติ</button></div>
+      <div class="hint">ประวัติเก็บในมือถือเครื่องนี้เท่านั้น ถ้าล้างข้อมูลเบราว์เซอร์ ประวัติจะหาย — คัดลอกไปเก็บไว้เป็นระยะ</div>
+    </div>
+    <div class="hint">กุญแจเก็บในมือถือเครื่องนี้เท่านั้น ห้ามอัปขึ้น GitHub ห้ามส่งให้ลูกค้า</div>
+  </div>
+</div>
+
+<!-- lock -->
+<div class="sheet hide" id="lock" style="z-index:40">
+  <div class="wrap">
+    <div class="top"><img alt="" src="data:image/webp;base64,@@LOGO@@"><div><h1>Jet License</h1><small>ใส่รหัสผ่านเพื่อเปิดใช้งาน</small></div></div>
+    <div class="card">
+      <label for="lp">รหัสผ่าน</label>
+      <input id="lp" type="password" autocomplete="current-password" placeholder="รหัสผ่าน">
+      <div class="err hide" id="lerr"></div>
+      <button class="gen" id="lOk" type="button">เปิด</button>
+      <button class="gr" id="lForgot" type="button" style="width:100%;margin-top:10px">ลืมรหัสผ่าน (ล้างกุญแจในเครื่องนี้)</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>@@NACL@@</script>
+<script>
+(function () {
+  'use strict';
+  // The PUBLIC key of the Jet Smart Gauge / Honda app (the same as PUB_HEX in the app's license.js). No secret is in this file.
+  const PUB_HEX = '8d25fa2977c9d96bbb911eaeab9f281ac1acc7afe953ba66a3a574a6fd5aa5ea';
+  const $ = (s) => document.querySelector(s), $$ = (s) => Array.from(document.querySelectorAll(s));
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const LS = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+    del: (k) => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  };
+  const SUBTLE = !!(window.crypto && crypto.subtle);
+  const hex2u8 = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+  const u82hex = (u) => Array.from(u, (x) => x.toString(16).padStart(2, '0')).join('');
+  const u82b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
+  const b642u8 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const b64u = (u) => u82b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  /* ---------- state ---------- */
+  let KEYS = { h: '', f: '', s: '' };       // in memory only (and in storage: plain, or sealed with the passcode)
+  let PASS = '';                     // the passcode while unlocked ('' = no passcode)
+  let unlocked = false;
+  let prod = 'honda', durSel = '0', fmt = 's';
+  const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); };
+
+  /* ---------- passcode vault ---------- */
+  async function deriveKey(pass, salt) {
+    const km = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function seal(pass, obj) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const k = await deriveKey(pass, salt);
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, enc.encode(JSON.stringify(obj))));
+    return { s: u82b64(salt), i: u82b64(iv), c: u82b64(c) };
+  }
+  async function unseal(pass, v) {
+    const k = await deriveKey(pass, b642u8(v.s));
+    return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b642u8(v.i) }, k, b642u8(v.c))));
+  }
+  async function persist() {                                   // write KEYS: sealed when a passcode is on, else plain
+    if (PASS) {
+      const ok = LS.set('jl.vault', JSON.stringify(await seal(PASS, KEYS))); if (ok) LS.del('jl.keys'); return ok;
+    }
+    const ok = LS.set('jl.keys', JSON.stringify(KEYS)); if (ok) LS.del('jl.vault'); return ok;
+  }
+  const hasVault = () => !!LS.get('jl.vault');
+
+  /* ---------- keys ---------- */
+  function parseSeed(txt) {
+    const h = String(txt || '').replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+    if (h.length === 64) return h;
+    if (h.length === 128) return h.slice(0, 64);               // a 64-byte secret key: seed + public key
+    return '';
+  }
+  const pubOf = (seedHex) => u82hex(nacl.sign.keyPair.fromSeed(hex2u8(seedHex)).publicKey);
+  function renderKeyState() {
+    const hs = $('#hst'), fs = $('#fst');
+    if (!KEYS.h) { hs.className = 'st'; hs.textContent = 'ยังไม่มีกุญแจ'; }
+    else {
+      const ok = pubOf(KEYS.h) === PUB_HEX;
+      hs.className = 'st ' + (ok ? 'ok' : 'bad');
+      hs.textContent = ok ? '✓ บันทึกแล้ว · ตรงกับกุญแจสาธารณะในแอป (' + PUB_HEX.slice(0, 8) + '…)' : '⚠ บันทึกแล้ว แต่ไม่ตรงกับกุญแจสาธารณะในแอปรุ่นนี้ — License ที่ออกจะใช้ไม่ได้ ตรวจว่าวางถูกไฟล์';
+    }
+    fs.className = 'st' + (KEYS.f ? ' ok' : ''); fs.textContent = KEYS.f ? '✓ บันทึกแล้ว (' + KEYS.f.length + ' ตัวอักษร)' : 'ยังไม่มีกุญแจ';
+    const ss = $('#sst'); ss.className = 'st' + (KEYS.s ? ' ok' : ''); ss.textContent = KEYS.s ? '✓ บันทึกแล้ว (' + KEYS.s.length + ' ตัวอักษร)' : 'ยังไม่มีกุญแจ';
+    $('#noKey').classList.toggle('hide', !!(KEYS.h || KEYS.f || KEYS.s));
+    $('#noPass').classList.toggle('hide', !!PASS || !(KEYS.h || KEYS.f || KEYS.s));
+    $('#pSet').classList.toggle('hide', !!PASS); $('#pOn').classList.toggle('hide', !PASS);
+    $('#pInfo').textContent = PASS ? '✓ เปิดอยู่ — กุญแจถูกเข้ารหัสในเครื่อง ต้องใส่รหัสผ่านทุกครั้งที่เปิดไฟล์นี้' : (SUBTLE ? 'ยังไม่ได้ตั้ง — กุญแจเก็บแบบไม่เข้ารหัส (แนะนำให้ตั้ง)' : 'เบราว์เซอร์นี้ไม่รองรับการเข้ารหัส (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)');
+    if (!SUBTLE) $('#pSet').classList.add('hide');
+  }
+
+  /* ---------- issuing ---------- */
+  function issueHonda(dev, name, days) {
+    const kp = nacl.sign.keyPair.fromSeed(hex2u8(KEYS.h));
+    const now = Math.floor(Date.now() / 1000);
+    const payload = enc.encode(JSON.stringify({ d: dev, n: name, e: days ? now + days * 86400 : 0, i: now }));
+    return { lic: b64u(payload) + '.' + b64u(nacl.sign.detached(payload, kp.secretKey)), exp: days ? (now + days * 86400) * 1000 : 0, okKey: u82hex(kp.publicKey) === PUB_HEX };
+  }
+  const SECRET_RE = /^[A-Za-z0-9_-]{16,128}$/;
+  const dateKey = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return { ms: d.getTime(), s: d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') }; };
+  async function issueHondaShort(dev, days) {              // same idea as Jet Flash:  EXP-HMAC8,  message "HONDA|XXXXXXXXXX|EXP"
+    let exp = 'PERM', expMs = 0;
+    if (days) { const d = dateKey(days); exp = d.s; expMs = new Date(d.ms).setHours(23, 59, 59, 0); }
+    const sig = (await hmacHex(KEYS.s, 'HONDA|' + dev.replace('-', '') + '|' + exp)).slice(0, 8);
+    return { lic: exp + '-' + sig, exp: expMs, okKey: true };
+  }
+  async function hmacHex(secret, msg) {
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return u82hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg)))).toUpperCase();
+  }
+  async function issueFlash(mid, days) {
+    let exp = 'PERM', expMs = 0;
+    if (days) { const d = new Date(); d.setDate(d.getDate() + days); expMs = d.getTime(); exp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); }
+    const sig = (await hmacHex(KEYS.f, mid + '|' + exp)).slice(0, 8);
+    return { lic: exp + '-' + sig, exp: expMs, okKey: true };
+  }
+  const fmtDate = (ms) => new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+  const durLabel = (d) => (!d || d === '0' || d === 0) ? 'ถาวร' : (+d === 365 ? '1 ปี' : d + ' วัน');
+  function curDays() {
+    if (durSel === 'x') { const n = parseInt($('#xd').value, 10); return n >= 1 && n <= 3650 ? n : NaN; }
+    return parseInt(durSel, 10);
+  }
+
+  /* ---------- UI: form ---------- */
+  function fmtDev(v) {
+    if (prod === 'honda') { v = String(v).toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 10); return v.length > 5 ? v.slice(0, 5) + '-' + v.slice(5) : v; }
+    return String(v).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16);
+  }
+  function setProd(p) {
+    prod = p; $$('#prod button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+    $('#devL').textContent = p === 'honda' ? 'รหัสเครื่อง (ลูกค้าส่งมา เช่น 326E2-26C26)' : 'รหัสเครื่อง / Machine ID (ลูกค้าส่งมา เช่น 20B1651A)';
+    $('#dev').placeholder = p === 'honda' ? 'XXXXX-XXXXX' : 'XXXXXXXX';
+    $('#fmt').classList.toggle('hide', p !== 'honda'); setFmt(fmt, true);
+    $('#dev').value = fmtDev($('#dev').value); saveUi();
+  }
+  const saveUi = () => LS.set('jl.ui', JSON.stringify({ p: prod, d: durSel, f: fmt }));
+  function setFmt(f, quiet) {
+    fmt = f; $$('#fmt button').forEach((b) => b.classList.toggle('on', b.dataset.f === f));
+    $('#fmtHint').textContent = prod !== 'honda' ? '' : f === 's' ? 'คีย์สั้น เช่น PERM-AB12CD34 — ใช้ได้กับ Honda App v1.6.21 ขึ้นไปเท่านั้น' : 'คีย์ยาวแบบเดิม (Ed25519) — ใช้ได้กับ Honda App ทุกรุ่น และมีชื่อลูกค้าอยู่ในคีย์';
+    if (!quiet) saveUi();
+  }
+  function setDur(d) { durSel = d; $$('#dur button').forEach((b) => b.classList.toggle('on', b.dataset.d === d)); $('#xdays').classList.toggle('hide', d !== 'x'); saveUi(); }
+  function showErr(id, m) { const e = $(id); e.textContent = m; e.classList.toggle('hide', !m); }
+
+  async function gen() {
+    showErr('#err', ''); $('#res').classList.add('hide');
+    if (!unlocked) { showErr('#err', 'เครื่องมือยังล็อกอยู่'); return; }
+    const raw = $('#dev').value, name = $('#cust').value.trim(), days = curDays();
+    const dev = fmtDev(raw);
+    if (prod === 'honda') {
+      if (fmt === 's' && !KEYS.s) { showErr('#err', 'ยังไม่ได้ใส่ SECRET ของ Honda App (คีย์สั้น) — แตะ ⚙ แล้ววางหรือสร้างใหม่ก่อน'); return; }
+      if (fmt === 's' && !SUBTLE) { showErr('#err', 'เบราว์เซอร์นี้ออกคีย์สั้นไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); return; }
+      if (fmt === 'l' && !KEYS.h) { showErr('#err', 'ยังไม่ได้ใส่กุญแจ Honda App (คีย์ยาว) — แตะ ⚙ แล้ววางกุญแจก่อน'); return; }
+      if (!/^[0-9A-F]{5}-[0-9A-F]{5}$/.test(dev)) { showErr('#err', 'รหัสเครื่องของ Honda App ต้องเป็นตัวอักษร 0–9 / A–F รวม 10 ตัว เช่น 326E2-26C26'); return; }
+    } else {
+      if (!KEYS.f) { showErr('#err', 'ยังไม่ได้ใส่กุญแจ Jet Flash — แตะ ⚙ แล้ววางกุญแจก่อน'); return; }
+      if (!SUBTLE) { showErr('#err', 'เบราว์เซอร์นี้ออก License ของ Jet Flash ไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); return; }
+      if (dev.length < 4) { showErr('#err', 'ใส่รหัสเครื่อง (Machine ID) ที่ลูกค้าส่งมา'); return; }
+    }
+    if (Number.isNaN(days)) { showErr('#err', 'ใส่จำนวนวันเป็นตัวเลข 1–3650'); return; }
+    let r;
+    try { r = prod === 'honda' ? (fmt === 's' ? await issueHondaShort(dev, days) : issueHonda(dev, name, days)) : await issueFlash(dev, days); }
+    catch (e) { showErr('#err', 'ออก License ไม่สำเร็จ: ' + (e && e.message || e)); return; }
+    $('#dev').value = dev;
+    $('#out').value = r.lic; $('#out').style.height = 'auto';
+    $('#resMeta').textContent = (prod === 'honda' ? (fmt === 's' ? 'Honda App (คีย์สั้น)' : 'Honda App (คีย์ยาว)') : 'Jet Flash') + ' · ' + dev + (name ? ' · ' + name : '') + ' · ' + (r.exp ? 'หมดอายุ ' + fmtDate(r.exp) : 'ถาวร');
+    showErr('#resWarn', r.okKey ? '' : '⚠ กุญแจที่ใส่ไม่ตรงกับกุญแจสาธารณะในแอป — License นี้จะใช้ไม่ได้');
+    $('#res').classList.remove('hide'); $('#out').style.height = Math.max(96, $('#out').scrollHeight + 4) + 'px'; $('#res').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    saveHist({ t: new Date().toISOString(), p: prod, m: prod === 'honda' ? fmt : '', d: dev, n: name, k: String(days || 0), l: r.lic });
+  }
+
+  /* ---------- history ---------- */
+  const getHist = () => { try { const h = JSON.parse(LS.get('jl.hist') || '[]'); return Array.isArray(h) ? h : []; } catch (e) { return []; } };
+  function saveHist(x) { const h = getHist(); h.unshift(x); LS.set('jl.hist', JSON.stringify(h.slice(0, 300))); renderHist(); }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function renderHist() {
+    const h = getHist();
+    $('#hist').innerHTML = h.length ? h.slice(0, 40).map((x, i) =>
+      '<div class="hrow"><div class="l1"><span class="tag' + (x.p === 'flash' ? ' f' : '') + '">' + (x.p === 'flash' ? 'Jet Flash' : x.m === 's' ? 'Honda · สั้น' : 'Honda App') + '</span><b>' + esc(x.n || '-') + '</b></div>' +
+      '<div class="l2">' + esc((x.t || '').slice(0, 10)) + ' · ' + esc(x.d) + ' · ' + esc(durLabel(x.k)) + '<br>' + esc(String(x.l).length > 44 ? String(x.l).slice(0, 44) + '…' : x.l) + '</div>' +
+      '<div class="b"><button class="gr" data-hc="' + i + '">คัดลอก</button><button class="gr" data-hr="' + i + '">ออกใหม่ (ต่ออายุ)</button></div></div>').join('') +
+      (h.length > 40 ? '<div class="hint">แสดง 40 รายการล่าสุด จาก ' + h.length + ' · "คัดลอกประวัติทั้งหมด" ใน ⚙ ได้ครบ</div>' : '')
+      : '<div class="hint">ยังไม่มีประวัติ</div>';
+  }
+
+  /* ---------- clipboard / share ---------- */
+  const NATIVE = (typeof window.JetTool === 'object' && window.JetTool) ? window.JetTool : null;      // only inside the Android app
+  async function copyText(t) {
+    if (NATIVE) { try { if (NATIVE.copy(String(t))) { toast('คัดลอกแล้ว ✓'); return; } } catch (e) { /* fall back */ } }
+    try { await navigator.clipboard.writeText(t); toast('คัดลอกแล้ว ✓'); return; } catch (e) { /* fall back */ }
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;left:0;top:0;opacity:0'; document.body.appendChild(ta); ta.focus(); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); toast(ok ? 'คัดลอกแล้ว ✓' : 'คัดลอกไม่ได้ — กดค้างที่ข้อความแล้วเลือกคัดลอก');
+  }
+  async function shareText(t) {
+    if (NATIVE) { try { NATIVE.share(String(t)); return; } catch (e) { /* fall back */ } }
+    if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    window.open('https://line.me/R/msg/text/?' + encodeURIComponent(t), '_blank');
+  }
+
+  /* ---------- settings ---------- */
+  function openSet() { $('#set').classList.remove('hide'); renderKeyState(); }
+  async function saveHonda() {
+    const h = parseSeed($('#hseed').value);
+    if (!h) { $('#hst').className = 'st bad'; $('#hst').textContent = '✗ กุญแจต้องเป็นตัวอักษร 0–9 / a–f จำนวน 64 ตัว (ตรวจว่าคัดลอกครบ)'; return; }
+    KEYS.h = h; if (!(await persist())) { toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล'); } $('#hseed').value = ''; renderKeyState();
+  }
+  async function saveShort() {
+    const v = $('#ssec').value.trim();
+    if (!SECRET_RE.test(v)) { $('#sst').className = 'st bad'; $('#sst').textContent = '✗ SECRET ต้องเป็น A–Z a–z 0–9 _ - ยาว 16–128 ตัว (ไม่มีช่องว่าง) — ตรวจว่าคัดลอกครบ'; return; }
+    KEYS.s = v; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล'); $('#ssec').value = ''; $('#sNew').classList.add('hide'); renderKeyState();
+  }
+  async function genShort() {
+    if (KEYS.s && !confirm('มี SECRET อยู่แล้ว ถ้าสร้างใหม่ คีย์สั้นที่ออกไปแล้วจะใช้ไม่ได้กับแอปที่บิลด์ด้วย SECRET ใหม่ ทำต่อไหม?')) return;
+    const a = crypto.getRandomValues(new Uint8Array(20)), v = u82hex(a);        // 40 hex characters
+    KEYS.s = v; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล');
+    $('#sNewV').textContent = v; $('#sNew').classList.remove('hide'); renderKeyState();
+  }
+  async function saveFlash() {
+    const f = $('#fsec').value.trim();
+    if (f.length < 6) { $('#fst').className = 'st bad'; $('#fst').textContent = '✗ SECRET สั้นเกินไป — ตรวจว่าคัดลอกครบ'; return; }
+    KEYS.f = f; if (!(await persist())) toast('บันทึกไม่ได้ — เบราว์เซอร์ไม่ให้เก็บข้อมูล'); $('#fsec').value = ''; renderKeyState();
+  }
+  async function delKey(which) {
+    if (!confirm(which === 'h' ? 'ลบกุญแจ Honda App (คีย์ยาว) ออกจากเครื่องนี้?' : which === 's' ? 'ลบ SECRET คีย์สั้นของ Honda App ออกจากเครื่องนี้?' : 'ลบกุญแจ Jet Flash ออกจากเครื่องนี้?')) return;
+    KEYS[which] = ''; if (which === 's') $('#sNew').classList.add('hide'); await persist(); renderKeyState();
+  }
+  async function setPass() {
+    const a = $('#p1').value, b = $('#p2').value; showErr('#perr', '');
+    if (a.length < 4) { showErr('#perr', 'รหัสผ่านอย่างน้อย 4 ตัว'); return; }
+    if (a !== b) { showErr('#perr', 'รหัสผ่านสองช่องไม่ตรงกัน'); return; }
+    PASS = a; if (!(await persist())) { PASS = ''; showErr('#perr', 'บันทึกไม่ได้'); return; }
+    $('#p1').value = $('#p2').value = ''; renderKeyState(); toast('ตั้งรหัสผ่านแล้ว ✓');
+  }
+  async function offPass() {
+    if (!confirm('เอารหัสผ่านออก? กุญแจจะกลับไปเก็บแบบไม่เข้ารหัส')) return;
+    PASS = ''; await persist(); renderKeyState();
+  }
+
+  /* ---------- lock ---------- */
+  async function tryUnlock() {
+    showErr('#lerr', ''); const p = $('#lp').value; if (!p) return;
+    try { KEYS = Object.assign({ h: '', f: '', s: '' }, await unseal(p, JSON.parse(LS.get('jl.vault')))); PASS = p; unlocked = true; $('#lp').value = ''; $('#lock').classList.add('hide'); renderKeyState(); }
+    catch (e) { showErr('#lerr', 'รหัสผ่านไม่ถูกต้อง'); }
+  }
+  function forgot() {
+    if (!confirm('ล้างกุญแจและรหัสผ่านในเครื่องนี้? (ประวัติยังอยู่ ต้องวางกุญแจใหม่อีกครั้ง)')) return;
+    LS.del('jl.vault'); LS.del('jl.keys'); KEYS = { h: '', f: '', s: '' }; PASS = ''; unlocked = true; $('#lock').classList.add('hide'); renderKeyState();
+  }
+
+  /* ---------- wiring ---------- */
+  $('#prod').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setProd(b.dataset.p); });
+  $('#dur').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDur(b.dataset.d); });
+  $('#dev').addEventListener('input', (e) => { const v = fmtDev(e.target.value); if (v !== e.target.value) e.target.value = v; });
+  $('#bPaste').addEventListener('click', async () => { try { const t = NATIVE ? NATIVE.paste() : await navigator.clipboard.readText(); $('#dev').value = fmtDev(t); } catch (e) { toast('วางอัตโนมัติไม่ได้ — กดค้างที่ช่องแล้วเลือกวาง'); } });
+  $('#bGen').addEventListener('click', gen);
+  $('#bCopy').addEventListener('click', () => copyText($('#out').value));
+  $('#bShare').addEventListener('click', () => shareText($('#out').value));
+  $('#hist').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-hc]'), r = e.target.closest('[data-hr]'), h = getHist();
+    if (c && h[+c.dataset.hc]) copyText(h[+c.dataset.hc].l);
+    if (r && h[+r.dataset.hr]) { const x = h[+r.dataset.hr]; if (x.p === 'honda') fmt = x.m === 's' ? 's' : 'l'; setProd(x.p); $('#dev').value = fmtDev(x.d); $('#cust').value = x.n || ''; const known = ['0', '30', '90', '180', '365']; if (known.includes(x.k)) setDur(x.k); else { setDur('x'); $('#xd').value = x.k; } window.scrollTo({ top: 0, behavior: 'smooth' }); toast('ใส่ข้อมูลเดิมให้แล้ว — กด "ออก License"'); }
+  });
+  $('#bSet').addEventListener('click', openSet);
+  $('#bClose').addEventListener('click', () => $('#set').classList.add('hide'));
+  $('#fmt').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setFmt(b.dataset.f); });
+  $('#sSave').addEventListener('click', saveShort); $('#sGen').addEventListener('click', genShort); $('#sDel').addEventListener('click', () => delKey('s'));
+  $('#sCopy').addEventListener('click', () => copyText($('#sNewV').textContent));
+  $('#sShow').addEventListener('click', () => { if (!KEYS.s) { toast('ยังไม่มี SECRET ที่บันทึกไว้'); return; } $('#sNewV').textContent = KEYS.s; $('#sNew').classList.remove('hide'); });
+  $('#hSave').addEventListener('click', saveHonda); $('#fSave').addEventListener('click', saveFlash);
+  $('#hDel').addEventListener('click', () => delKey('h')); $('#fDel').addEventListener('click', () => delKey('f'));
+  $('#pSave').addEventListener('click', setPass); $('#pOff').addEventListener('click', offPass);
+  $$('[data-eye]').forEach((b) => b.addEventListener('click', () => { const i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'แสดง' : 'ซ่อน'; }));
+  $('#hCopy').addEventListener('click', () => {
+    const h = getHist(); if (!h.length) { toast('ยังไม่มีประวัติ'); return; }
+    copyText(h.map((x) => [(x.t || '').slice(0, 10), x.p === 'flash' ? 'Jet Flash' : x.m === 's' ? 'Honda (สั้น)' : 'Honda App', x.d, x.n || '-', durLabel(x.k), x.l].join('\t')).join('\n'));
+  });
+  $('#hClear').addEventListener('click', () => { if (confirm('ล้างประวัติทั้งหมดในเครื่องนี้?')) { LS.del('jl.hist'); renderHist(); } });
+  $('#lOk').addEventListener('click', tryUnlock); $('#lp').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+  $('#lForgot').addEventListener('click', forgot);
+  $('#cust').addEventListener('keydown', (e) => { if (e.key === 'Enter') gen(); });
+
+  window.__back = () => {                       // called by the Android app when the back button is pressed; true = handled here
+    if (!$('#lock').classList.contains('hide')) return false;
+    if (!$('#set').classList.contains('hide')) { $('#set').classList.add('hide'); return true; }
+    return false;
+  };
+
+  /* ---------- start ---------- */
+  try { const u = JSON.parse(LS.get('jl.ui') || '{}'); if (u.p === 'flash' || u.p === 'honda') prod = u.p; if (u.f === 's' || u.f === 'l') fmt = u.f; if (['0', '30', '90', '180', '365', 'x'].includes(u.d)) durSel = u.d; } catch (e) { /* defaults */ }
+  setProd(prod); setDur(durSel); renderHist();
+  if (hasVault()) { if (SUBTLE) { $('#lock').classList.remove('hide'); setTimeout(() => $('#lp').focus(), 100); } else { $('#lock').classList.remove('hide'); showErr('#lerr', 'เบราว์เซอร์นี้เปิดกุญแจที่เข้ารหัสไม่ได้ (ต้องเปิดไฟล์จากเครื่องหรือผ่าน https)'); } }
+  else { try { KEYS = Object.assign({ h: '', f: '', s: '' }, JSON.parse(LS.get('jl.keys') || '{}')); } catch (e) { KEYS = { h: '', f: '', s: '' }; } unlocked = true; renderKeyState(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+
+def verName = new File(rootProject.projectDir, '../VERSION').text.trim()
+def verParts = verName.tokenize('.')
+def verCode = verParts[0].toInteger() * 10000 + verParts[1].toInteger() * 100 + verParts[2].toInteger()
+
+android {
+    namespace 'com.jet.licensetool'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.jet.licensetool'
+        minSdk 24
+        targetSdk 34          // 34, not 35: Android 15 forces edge-to-edge for 35 and the page would slide under the status bar
+        versionCode verCode
+        versionName verName
+    }
+    // Signing: the key is NOT in this (public) repository. The workflow decodes it from the Actions secrets
+    // LICENSE_TOOL_KEYSTORE_B64 / LICENSE_TOOL_KEYSTORE_PASSWORD (alias jetlic) when they exist; without them the APK is signed
+    // with the throw-away debug key of the build machine (it installs fine, but a newer build can only be installed after uninstalling).
+    def ksFile = System.getenv('KEYSTORE_FILE')
+    signingConfigs {
+        if (ksFile) {
+            jet {
+                storeFile file(ksFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'jetlic'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig ksFile ? signingConfigs.jet : signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
