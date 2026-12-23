@@ -1068,7 +1068,9 @@ Namespace Jet
         Private cboBrand As ComboBox
         Private cboModel As ComboBox
         Private pnlLeft As Panel
-        Private tabs As TabControl
+        Private pages As Panel()
+        Private ReadOnly tabLbls As New List(Of Label)()
+        Private Shared ReadOnly UiFont As String = PickUiFont()
         Private lblEcuType As Label
         Private lblConn As Label
         Private dtcBox As TextBox
@@ -1141,7 +1143,7 @@ Namespace Jet
             NiceBtnIn(pnlLeft, "เชื่อมต่อ", 12, 206, 134, AddressOf OnConnect, Color.FromArgb(30, 111, 224))
             NiceBtnIn(pnlLeft, "ตัดการเชื่อมต่อ", 152, 206, 134, AddressOf OnDisconnect, Color.FromArgb(64, 80, 116))
             lblConn = SubLbl(pnlLeft, "สถานะ: ยังไม่ได้เชื่อมต่อ", 12, 250) : lblConn.Width = 276
-            lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font("Segoe UI", 13, FontStyle.Bold) : lblV.SetBounds(12, 272, 276, 26) : lblV.BackColor = Color.Transparent : pnlLeft.Controls.Add(lblV)
+            lblV = New Label() : lblV.Text = "โวลต์  --.- V" : lblV.ForeColor = Color.FromArgb(120, 230, 160) : lblV.Font = New Font(UiFont, 14, FontStyle.Bold) : lblV.SetBounds(12, 272, 276, 26) : lblV.BackColor = Color.Transparent : pnlLeft.Controls.Add(lblV)
 
             CapLbl(pnlLeft, "รหัสข้อผิดพลาด (DTC)", 12, 312, Color.FromArgb(230, 170, 70))
             NiceBtnIn(pnlLeft, "อ่าน DTC", 12, 338, 134, AddressOf OnReadDtc, Color.FromArgb(14, 155, 214))
@@ -1149,13 +1151,23 @@ Namespace Jet
             SubLbl(pnlLeft, "ผลลัพธ์ DTC/การทำงาน แสดงที่ log ด้านขวา", 12, 380).Width = 276
 
             ' ===== แท็บขวา =====
-            tabs = New TabControl() : tabs.SetBounds(328, 72, Me.ClientSize.Width - 328 - 14, Me.ClientSize.Height - 72 - 50)
-            tabs.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : Me.Controls.Add(tabs)
-            Dim tFlash As New TabPage("อ่าน / เขียน Flash ECU") : tFlash.BackColor = Color.FromArgb(12, 19, 36)
-            Dim tLive As New TabPage("ข้อมูลสด / DTC") : tLive.BackColor = Color.FromArgb(12, 19, 36)
-            tabs.TabPages.Add(tFlash) : tabs.TabPages.Add(tLive)
+            Dim tabHost As New Panel() : tabHost.SetBounds(328, 72, Me.ClientSize.Width - 328 - 14, Me.ClientSize.Height - 72 - 50)
+            tabHost.BackColor = Color.FromArgb(12, 19, 36) : tabHost.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : Me.Controls.Add(tabHost)
+            AddHandler tabHost.Paint, Sub(se As Object, pe As PaintEventArgs)
+                                          Using pen As New Pen(Color.FromArgb(48, 84, 148))
+                                              pe.Graphics.DrawRectangle(pen, 0, 0, tabHost.Width - 1, tabHost.Height - 1)
+                                              pe.Graphics.DrawLine(pen, 0, 44, tabHost.Width, 44)
+                                          End Using
+                                          Using pen As New Pen(Color.FromArgb(45, 140, 255), 2) : pe.Graphics.DrawLine(pen, 1, 1, tabHost.Width - 2, 1) : End Using
+                                      End Sub
+            Dim tFlash As New Panel() : tFlash.SetBounds(1, 45, tabHost.Width - 2, tabHost.Height - 46) : tFlash.BackColor = Color.FromArgb(12, 19, 36) : tFlash.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : tabHost.Controls.Add(tFlash)
+            Dim tLive As New Panel() : tLive.SetBounds(1, 45, tabHost.Width - 2, tabHost.Height - 46) : tLive.BackColor = Color.FromArgb(12, 19, 36) : tLive.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : tabHost.Controls.Add(tLive)
+            pages = New Panel() {tFlash, tLive}
+            MkTab(tabHost, "อ่าน / เขียน Flash ECU", 0, 10, 200)
+            MkTab(tabHost, "ข้อมูลสด / DTC", 1, 216, 160)
+            SelectTab(0)
 
-            lblEcuType = New Label() : lblEcuType.Text = "ประเภท ECU: (เลือกยี่ห้อ/รุ่น)" : lblEcuType.ForeColor = Color.White : lblEcuType.Font = New Font("Segoe UI", 11, FontStyle.Bold) : lblEcuType.SetBounds(14, 12, 600, 26) : lblEcuType.BackColor = Color.Transparent : lblEcuType.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right : tFlash.Controls.Add(lblEcuType)
+            lblEcuType = New Label() : lblEcuType.Text = "ประเภท ECU: (เลือกยี่ห้อ/รุ่น)" : lblEcuType.ForeColor = Color.White : lblEcuType.Font = New Font(UiFont, 11.5F, FontStyle.Bold) : lblEcuType.SetBounds(14, 10, 620, 28) : lblEcuType.BackColor = Color.Transparent : lblEcuType.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right : tFlash.Controls.Add(lblEcuType)
             NiceBtnIn(tFlash, "เช็ค Identity ECU", 14, 44, 160, AddressOf OnEcuInfo, Color.FromArgb(14, 155, 214))
             NiceBtnIn(tFlash, "ดูดไฟล์", 182, 44, 120, AddressOf OnReadFlash, Color.FromArgb(44, 62, 100))
             NiceBtnIn(tFlash, "อัดไฟล์", 310, 44, 120, AddressOf OnWriteFlash, Color.FromArgb(150, 62, 62))
@@ -1166,7 +1178,7 @@ Namespace Jet
             pbar = New Panel() : pbar.SetBounds(14, 130, tFlash.Width - 28, 24) : pbar.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
             AddHandler pbar.Paint, AddressOf PaintProg : tFlash.Controls.Add(pbar)
             con = New TextBox() : con.Multiline = True : con.ScrollBars = ScrollBars.Both : con.WordWrap = False
-            con.Font = New Font("Consolas", 9) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.FixedSingle
+            con.Font = New Font(UiFont, 9.5F) : con.BackColor = Color.FromArgb(10, 16, 30) : con.ForeColor = Color.FromArgb(200, 225, 255) : con.BorderStyle = BorderStyle.FixedSingle
             con.SetBounds(14, 162, tFlash.Width - 28, tFlash.Height - 162 - 12) : con.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right : tFlash.Controls.Add(con)
 
             NiceBtnIn(tLive, "ค่าสด (Live)", 14, 16, 150, AddressOf OnLive, Color.FromArgb(20, 140, 120))
@@ -1174,13 +1186,12 @@ Namespace Jet
             SubLbl(tLive, "กด 'ค่าสด' เพื่อดูค่าเรียลไทม์จากกล่อง · รหัส DTC ดูที่แผงซ้าย", 16, 60).Width = 580
 
             ' ===== แถบล่าง =====
-            lblStatus = New Label() : lblStatus.SetBounds(20, Me.ClientSize.Height - 40, 420, 24) : lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font("Segoe UI", 9) : lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
-            lblLic = New Label() : lblLic.SetBounds(Me.ClientSize.Width - 520, Me.ClientSize.Height - 40, 230, 22) : lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font("Segoe UI", 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight : lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
+            lblStatus = New Label() : lblStatus.SetBounds(20, Me.ClientSize.Height - 40, 420, 24) : lblStatus.ForeColor = Color.FromArgb(150, 185, 220) : lblStatus.BackColor = Color.Transparent : lblStatus.Font = New Font(UiFont, 9) : lblStatus.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left : Me.Controls.Add(lblStatus)
+            lblLic = New Label() : lblLic.SetBounds(Me.ClientSize.Width - 520, Me.ClientSize.Height - 40, 230, 22) : lblLic.ForeColor = Color.FromArgb(120, 230, 160) : lblLic.BackColor = Color.Transparent : lblLic.Font = New Font(UiFont, 9, FontStyle.Bold) : lblLic.TextAlign = ContentAlignment.MiddleRight : lblLic.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right : Me.Controls.Add(lblLic)
             Dim bUpd = NiceButton("ตรวจอัปเดต", Me.ClientSize.Width - 278, Me.ClientSize.Height - 44, 128, AddressOf OnCheckUpdate, Color.FromArgb(44, 72, 120)) : bUpd.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
             Dim bSet = NiceButton("ตั้งค่า", Me.ClientSize.Width - 142, Me.ClientSize.Height - 44, 128, AddressOf OnSettings, Color.FromArgb(30, 111, 224)) : bSet.Anchor = AnchorStyles.Bottom Or AnchorStyles.Right
 
             BuildCatalog()
-            If cboBrand.Items.Count > 0 Then cboBrand.SelectedIndex = 0
             RefreshStatus()
             vtmr = New Timer() : vtmr.Interval = 2000 : AddHandler vtmr.Tick, AddressOf OnVTick : vtmr.Start()
             utmr = New Timer() : utmr.Interval = 1500 : AddHandler utmr.Tick, AddressOf OnUpdTick : utmr.Start()
@@ -1188,6 +1199,7 @@ Namespace Jet
 
             Log(AppInfo.APP_NAME & " V" & AppInfo.VERSION & " พร้อมใช้งาน")
             Log("เลือกยี่ห้อ/รุ่น ทางซ้าย แล้วกดเชื่อมต่อ")
+            If cboBrand.Items.Count > 0 Then cboBrand.SelectedIndex = 0
             OnRefresh(Nothing, Nothing)
         End Sub
 
@@ -1195,13 +1207,55 @@ Namespace Jet
             PositionCaption()
         End Sub
         Private Function CapLbl(cont As Control, text As String, x As Integer, y As Integer, col As Color) As Label
-            Dim l As New Label() : l.Text = text : l.ForeColor = col : l.Font = New Font("Segoe UI", 10, FontStyle.Bold) : l.SetBounds(x, y, 276, 22) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
+            Dim l As New Label() : l.Text = text : l.ForeColor = col : l.Font = New Font(UiFont, 11, FontStyle.Bold) : l.SetBounds(x, y, 276, 24) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
         End Function
         Private Function SubLbl(cont As Control, text As String, x As Integer, y As Integer) As Label
-            Dim l As New Label() : l.Text = text : l.ForeColor = Color.FromArgb(150, 185, 220) : l.SetBounds(x, y, 276, 20) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
+            Dim l As New Label() : l.Text = text : l.ForeColor = Color.FromArgb(150, 185, 220) : l.Font = New Font(UiFont, 9.5F) : l.SetBounds(x, y, 276, 20) : l.BackColor = Color.Transparent : cont.Controls.Add(l) : Return l
         End Function
         Private Function ThemeCombo(cont As Control, x As Integer, y As Integer, w As Integer) As ComboBox
-            Dim c As New ComboBox() : c.DropDownStyle = ComboBoxStyle.DropDownList : c.SetBounds(x, y, w, 26) : c.FlatStyle = FlatStyle.Flat : c.BackColor = Color.FromArgb(18, 28, 48) : c.ForeColor = Color.White : cont.Controls.Add(c) : Return c
+            Dim c As New ComboBox() : c.DropDownStyle = ComboBoxStyle.DropDownList : c.FlatStyle = FlatStyle.Flat
+            c.DrawMode = DrawMode.OwnerDrawFixed : c.ItemHeight = 22 : c.Font = New Font(UiFont, 9.5F)
+            c.BackColor = Color.FromArgb(18, 28, 48) : c.ForeColor = Color.White : c.SetBounds(x, y, w, 28)
+            AddHandler c.DrawItem, AddressOf DrawComboItem
+            cont.Controls.Add(c) : Return c
+        End Function
+        ' วาด combobox ธีมมืด (ทั้งช่องที่เลือกและรายการ dropdown)
+        Private Sub DrawComboItem(s As Object, e As DrawItemEventArgs)
+            Dim c = CType(s, ComboBox)
+            Dim sel = (e.State And DrawItemState.Selected) <> 0 AndAlso (e.State And DrawItemState.ComboBoxEdit) = 0
+            Using bg As New SolidBrush(If(sel, Color.FromArgb(30, 111, 224), Color.FromArgb(18, 28, 48)))
+                e.Graphics.FillRectangle(bg, e.Bounds)
+            End Using
+            If e.Index >= 0 Then
+                Dim r As New Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height)
+                TextRenderer.DrawText(e.Graphics, c.GetItemText(c.Items(e.Index)), c.Font, r, Color.White, TextFormatFlags.Left Or TextFormatFlags.VerticalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
+            End If
+        End Sub
+        Private Sub MkTab(host As Control, text As String, idx As Integer, x As Integer, w As Integer)
+            Dim l As New Label() : l.Text = text : l.Tag = idx : l.TextAlign = ContentAlignment.MiddleCenter
+            l.Font = New Font(UiFont, 10, FontStyle.Bold) : l.SetBounds(x, 8, w, 36) : l.Cursor = Cursors.Hand
+            AddHandler l.Click, Sub(o As Object, ev As EventArgs) SelectTab(CInt(CType(o, Label).Tag))
+            host.Controls.Add(l) : tabLbls.Add(l)
+        End Sub
+        Private Sub SelectTab(i As Integer)
+            For k = 0 To pages.Length - 1
+                pages(k).Visible = (k = i)
+            Next
+            For Each l In tabLbls
+                Dim isSel = (CInt(l.Tag) = i)
+                l.BackColor = If(isSel, Color.FromArgb(30, 111, 224), Color.FromArgb(22, 34, 58))
+                l.ForeColor = If(isSel, Color.White, Color.FromArgb(150, 185, 220))
+            Next
+        End Sub
+        ' ฟอนต์ที่มีอักษรไทยในตัว (กันไทยตัวเล็ก/เพี้ยนเวลาปนอังกฤษ)
+        Private Shared Function PickUiFont() As String
+            Try
+                Using f As New Font("Leelawadee UI", 9)
+                    If f.Name = "Leelawadee UI" Then Return "Leelawadee UI"
+                End Using
+            Catch
+            End Try
+            Return "Tahoma"
         End Function
 
         ' ---------- สเกลทุกอย่างให้สมส่วนตามขนาดจอ ----------
@@ -1325,7 +1379,7 @@ Namespace Jet
             Dim b As New Button()
             b.SetBounds(x, y, w, 34) : b.Text = "" : b.FlatStyle = FlatStyle.Flat
             b.FlatAppearance.BorderSize = 0 : b.BackColor = Color.FromArgb(8, 13, 26)
-            b.Font = New Font("Segoe UI", 9, FontStyle.Bold)
+            b.Font = New Font(UiFont, 9.5F, FontStyle.Bold)
             b.Region = RoundRegion(w, 34, 9)
             Dim st As New BtnState() : st.Text = text : st.Base = baseCol : st.Hover = False
             b.Tag = st
@@ -1532,7 +1586,7 @@ Namespace Jet
                 End Using
             End If
             Using pen As New Pen(Color.FromArgb(48, 84, 148)) : g.DrawRectangle(pen, 0, 0, w - 1, h - 1) : End Using
-            Using f As New Font("Segoe UI", 9, FontStyle.Bold)
+            Using f As New Font(UiFont, 9.5F, FontStyle.Bold)
                 TextRenderer.DrawText(g, progLabel & "   " & progVal & "%", f, pbar.ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter)
             End Using
         End Sub
