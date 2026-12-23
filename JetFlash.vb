@@ -1160,6 +1160,7 @@ Namespace Jet
                 Dim v = line.Substring(eq + 1).Trim()
                 Dim hc = v.IndexOf(" #")
                 If hc >= 0 Then v = v.Substring(0, hc).Trim()
+                If v.StartsWith("#") Then v = ""
                 If v = "" Then Continue For
                 Dim u As UInteger
                 Try
