@@ -2505,6 +2505,16 @@ Namespace Jet
             Return False
         End Function
 
+        ' ถ้ายังไม่เปิดใช้งาน License -> เตือนและเปิดหน้า License (คืน False ให้หยุด)
+        Private Function RequireLicense() As Boolean
+            If Lic.IsLicensed() Then Return True
+            If JfMsg.Show("โหมดทดลอง — ดูด/อัดไฟล์ถูกล็อก" & vbCrLf & "เปิดใช้งาน License ตอนนี้หรือไม่? (ตั้งค่า → License)", "License", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) = DialogResult.Yes Then
+                Using lf As New LicenseForm() : lf.ShowDialog() : End Using
+                RefreshStatus()
+            End If
+            Return Lic.IsLicensed()
+        End Function
+
         ' ต้องเลือกโปรไฟล์ที่พร้อม ก่อนดูด/อัด
         Private Function ProfileReady(forWrite As Boolean) As Boolean
             If curProf Is Nothing Then
