@@ -20,8 +20,33 @@ jobs:
           $src = Join-Path $env:RUNNER_TEMP "src"
           $out = Join-Path $env:RUNNER_TEMP "conv"
           New-Item -ItemType Directory -Force -Path $src | Out-Null
-          Copy-Item JetFlash.vb, JetFlash.vbproj, app.ico -Destination $src
+          Copy-Item JetFlash.vb, app.ico -Destination $src
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>WinExe</OutputType>
+              <TargetFramework>net472</TargetFramework>
+              <UseWindowsForms>true</UseWindowsForms>
+              <RootNamespace>JetFlash</RootNamespace>
+              <AssemblyName>JetFlash</AssemblyName>
+              <StartupObject>JetFlash.Jet.MainForm</StartupObject>
+              <OptionStrict>Off</OptionStrict>
+              <OptionInfer>On</OptionInfer>
+              <OptionExplicit>On</OptionExplicit>
+              <MyType>Empty</MyType>
+              <LangVersion>latest</LangVersion>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+              <Reference Include="System.Windows.Forms" />
+              <Reference Include="System.Drawing" />
+              <Reference Include="Microsoft.VisualBasic" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content -Path (Join-Path $src "JetFlash.vbproj") -Encoding utf8
           Push-Location $src
+          dotnet restore JetFlash.vbproj
+          dotnet build JetFlash.vbproj -c Release -v q 2>&1 | Select-Object -Last 15
           dotnet new sln -n JetFlash --format sln
           dotnet sln JetFlash.sln add JetFlash.vbproj
           codeconv JetFlash.sln -t CS -o $out -b -f -p Configuration=Release
