@@ -17,7 +17,7 @@ jobs:
         run: codeconv --help
       - name: Convert
         run: |
-          dotnet new sln -n JetFlash
+          dotnet new sln -n JetFlash --format sln
           dotnet sln JetFlash.sln add JetFlash.vbproj
           codeconv JetFlash.sln -t CS -o converted -b -f -p Configuration=Release
         continue-on-error: true
