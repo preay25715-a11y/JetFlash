@@ -1,0 +1,27 @@
+name: Convert VB to C# (one-off)
+on:
+  push:
+    branches: ['cs-port']
+    paths: ['.github/workflows/convert.yml']
+  workflow_dispatch:
+jobs:
+  convert:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Install codeconv
+        run: dotnet tool install --global ICSharpCode.CodeConverter.codeconv
+      - name: Help
+        run: codeconv --help
+      - name: Convert
+        run: codeconv JetFlash.vbproj -l CS -o converted -b -f
+        continue-on-error: true
+      - name: List
+        shell: bash
+        run: find converted -type f | head -50 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converted
+          path: converted
+          if-no-files-found: warn
