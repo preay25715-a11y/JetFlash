@@ -3,8 +3,9 @@ on:
   push:
     branches: ['cs-port']
     paths: ['.github/workflows/convert.yml']
-
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   convert:
     runs-on: windows-latest
@@ -13,19 +14,25 @@ jobs:
       - uses: microsoft/setup-msbuild@v2
       - name: Install codeconv
         run: dotnet tool install --global ICSharpCode.CodeConverter.codeconv
-      - name: Help
-        run: codeconv --help
       - name: Convert
+        shell: pwsh
         run: |
+          $src = Join-Path $env:RUNNER_TEMP "src"
+          $out = Join-Path $env:RUNNER_TEMP "conv"
+          New-Item -ItemType Directory -Force -Path $src | Out-Null
+          Copy-Item JetFlash.vb, JetFlash.vbproj, app.ico -Destination $src
+          Push-Location $src
           dotnet new sln -n JetFlash --format sln
           dotnet sln JetFlash.sln add JetFlash.vbproj
-          codeconv JetFlash.sln -t CS -o converted -b -f -p Configuration=Release
-        continue-on-error: true
-      - name: List
+          codeconv JetFlash.sln -t CS -o $out -b -f -p Configuration=Release
+          Pop-Location
+          Get-ChildItem -Recurse $out | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300
+          New-Item -ItemType Directory -Force -Path cs-raw | Out-Null
+          Get-ChildItem -Recurse $out -Include *.cs, *.csproj | ForEach-Object { Copy-Item $_.FullName -Destination cs-raw }
+      - name: Commit result
         shell: bash
-        run: find converted -type f | head -50 || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: converted
-          path: converted
-          if-no-files-found: warn
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add cs-raw
+          git commit -m "C# conversion output [skip ci]" || echo "nothing"
+          git push origin HEAD:cs-port
