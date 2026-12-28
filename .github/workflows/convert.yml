@@ -3,6 +3,7 @@ on:
   push:
     branches: ['cs-port']
     paths: ['.github/workflows/convert.yml']
+
   workflow_dispatch:
 jobs:
   convert:
@@ -15,7 +16,10 @@ jobs:
       - name: Help
         run: codeconv --help
       - name: Convert
-        run: codeconv JetFlash.vbproj -l CS -o converted -b -f
+        run: |
+          dotnet new sln -n JetFlash
+          dotnet sln JetFlash.sln add JetFlash.vbproj
+          codeconv JetFlash.sln -t CS -o converted -b -f -p Configuration=Release
         continue-on-error: true
       - name: List
         shell: bash
