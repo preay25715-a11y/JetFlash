@@ -1531,10 +1531,10 @@ namespace JetFlash.Jet
             var @out = new List<byte>((int)rg.Size);
             if (p.ReadMethod == "23")
             {
-                while (out.Count < rg.Size)
+                while (got.Count < rg.Size)
                 {
-                    uint n = (uint)Math.Min(p.ReadBlock, rg.Size - out.Count);
-                    uint a = rg.Addr + (uint)out.Count;
+                    uint n = (uint)Math.Min(p.ReadBlock, rg.Size - got.Count);
+                    uint a = rg.Addr + (uint)got.Count;
                     var req = new List<byte>() { 0x23 };
                     if (p.IsKwp)
                     {
@@ -1555,10 +1555,10 @@ namespace JetFlash.Jet
                     }
                     for (int i = 1, loopTo = r.Length - 1; i <= loopTo; i++)
                     {
-                        if (out.Count < rg.Size)
-                            out.Add(r[i]);
+                        if (got.Count < rg.Size)
+                            got.Add(r[i]);
                     }
-                    SetProgress(label, (int)((doneBefore + out.Count) * 100L / Math.Max(1L, total)));
+                    SetProgress(label, (int)((doneBefore + got.Count) * 100L / Math.Max(1L, total)));
                     Application.DoEvents();
                 }
             }
@@ -1585,27 +1585,27 @@ namespace JetFlash.Jet
                     return null;
                 }
                 byte bsc = 1;
-                while (out.Count < rg.Size)
+                while (got.Count < rg.Size)
                 {
                     byte[] r = Uds(new byte[] { 0x36, bsc }, 5000);
                     if (r is null || r.Length < 2)
                     {
-                        Log("  TransferData หยุดที่ " + out.Count + " bytes: " + NrcText());
+                        Log("  TransferData หยุดที่ " + got.Count + " bytes: " + NrcText());
                         return null;
                     }
                     int start = p.IsKwp ? 1 : 2;
                     for (int i = start, loopTo1 = r.Length - 1; i <= loopTo1; i++)
                     {
-                        if (out.Count < rg.Size)
-                            out.Add(r[i]);
+                        if (got.Count < rg.Size)
+                            got.Add(r[i]);
                     }
                     bsc = (byte)(bsc + 1 & 0xFF);
-                    SetProgress(label, (int)((doneBefore + out.Count) * 100L / Math.Max(1L, total)));
+                    SetProgress(label, (int)((doneBefore + got.Count) * 100L / Math.Max(1L, total)));
                     Application.DoEvents();
                 }
                 Uds(new byte[] { 0x37 }, 3000);
             }
-            return out.ToArray();
+            return got.ToArray();
         }
 
         // อ่านทุก region เป็นภาพไฟล์เดียว (ช่องว่างเติม FF)
