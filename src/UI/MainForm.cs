@@ -20,17 +20,21 @@ namespace JetFlash.Jet
     {
         private J2534Device dev;
         private ComboBox cboIface;
-        private ComboBox cboBrand;
-        private ComboBox cboModel;
         private Panel pnlLeft;
-        private Panel[] pages;
         private readonly List<Label> tabLbls = new List<Label>();
         private static readonly string UiFont = PickUiFont();
-        private Label lblEcuType;
-        private Label lblConn;
         private TextBox dtcBox;
         private readonly Dictionary<string, List<ModuleCfg>> catalog = new Dictionary<string, List<ModuleCfg>>();
-        private Label lblV;
+        private PillLabel pillVolt;
+        private PillLabel pillLic;
+        private PillLabel pillConn;
+        private Panel brandHost;
+        private Panel cardHost;
+        private Label lblFileStat;
+        private string curBrand;
+        private readonly List<string> brandOrder = new List<string>();
+        private readonly List<BrandPill> brandPills = new List<BrandPill>();
+        private readonly List<ModuleCard> cards = new List<ModuleCard>();
         private Timer vtmr;
         private Timer utmr;
         private List<KeyValuePair<string, string>> ifaceList;
@@ -43,7 +47,6 @@ namespace JetFlash.Jet
         private Size origSize;
         private readonly Dictionary<Control, Rectangle> origBounds = new Dictionary<Control, Rectangle>();
         private readonly Dictionary<Control, float> origFont = new Dictionary<Control, float>();
-        private Label lblLic;
         private ModuleCfg curMod;
         private FlashProfile curProf;
         private FlashProfile connProf;
@@ -64,13 +67,13 @@ namespace JetFlash.Jet
         public MainForm()
         {
             Text = AppInfo.APP_NAME + "  V" + AppInfo.VERSION;
-            Size = new Size(980, 700);
+            Size = new Size(1120, 740);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(8, 13, 26);
             AutoScaleMode = AutoScaleMode.None;
             DoubleBuffered = true;
             ResizeRedraw = true;
-            MinimumSize = new Size(900, 580);
+            MinimumSize = new Size(1020, 660);
             FormBorderStyle = FormBorderStyle.None;          // ใช้หัวหน้าต่าง UI ของเราเอง
             try
             {
@@ -94,151 +97,127 @@ namespace JetFlash.Jet
 
             dev = new J2534Device();
             Config.Load();
+            BackColor = Theme.Bg;
 
-            // ===== แผงซ้าย: การเชื่อมต่อ + DTC =====
-            pnlLeft = new Panel();
-            pnlLeft.SetBounds(14, 72, 300, ClientSize.Height - 72 - 50);
-            pnlLeft.BackColor = Color.FromArgb(14, 22, 40);
-            pnlLeft.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
-            pnlLeft.Paint += (se, pe) =>
-            {
-                using (var pen = new Pen(Color.FromArgb(48, 84, 148)))
-                {
-                    pe.Graphics.DrawRectangle(pen, 0, 0, pnlLeft.Width - 1, pnlLeft.Height - 1);
-                }
-                using (var pen = new Pen(Color.FromArgb(45, 140, 255), 2f))
-                {
-                    pe.Graphics.DrawLine(pen, 1, 1, pnlLeft.Width - 2, 1);
-                }
-            };
-            Controls.Add(pnlLeft);
+            // ===== หัวโปรแกรม: ป้ายโวลต์ / License / สถานะ (ขวาบน) =====
+            pillConn = MakePill("● ยังไม่เชื่อมต่อ", 150, Theme.Warn, true, Color.White);
+            pillLic = MakePill("License: -", 180, Theme.Line, false, Theme.Cyan);
+            pillVolt = MakePill("⚡ โวลต์ --.- V", 140, Theme.Line, false, Theme.Cyan);
 
-            CapLbl(pnlLeft, "การเชื่อมต่อ", 12, 10, Color.FromArgb(120, 200, 255));
-            SubLbl(pnlLeft, "ยี่ห้อรถ", 12, 38);
-            cboBrand = ThemeCombo(pnlLeft, 12, 58, 276);
-            cboBrand.SelectedIndexChanged += OnBrandChanged;
-            SubLbl(pnlLeft, "รุ่นรถ", 12, 92);
-            cboModel = ThemeCombo(pnlLeft, 12, 112, 276);
-            cboModel.SelectedIndexChanged += OnModelChanged;
-            SubLbl(pnlLeft, "โปรไฟล์แฟลช (ดูด/อัด)", 12, 146);
-            cboProf = ThemeCombo(pnlLeft, 12, 166, 188);
+            int top = 78;
+            int bottom = ClientSize.Height - 74;
+
+            // ===== ซ้าย: ปุ่มยี่ห้อ =====
+            brandHost = new Panel();
+            brandHost.SetBounds(14, top, 106, bottom - top);
+            brandHost.BackColor = Theme.Bg;
+            brandHost.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+            brandHost.AutoScroll = true;
+            Controls.Add(brandHost);
+
+            // ===== ซ้าย: การ์ดโมดูล =====
+            var modFrame = new RoundPanel();
+            modFrame.SetBounds(126, top, 214, bottom - top);
+            modFrame.Fill = Color.FromArgb(9, 13, 25);
+            modFrame.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+            modFrame.Padding = new Padding(6);
+            Controls.Add(modFrame);
+            cardHost = new Panel();
+            cardHost.Dock = DockStyle.Fill;
+            cardHost.BackColor = modFrame.Fill;
+            cardHost.AutoScroll = true;
+            modFrame.Controls.Add(cardHost);
+            cardHost.Resize += (se, ev) => LayoutCards();
+
+            // ===== ขวา: แถบปุ่มหลัก =====
+            int rx = 352;
+            int rw = ClientSize.Width - rx - 14;
+            var tools = MakeFlow(rx, top, rw, 84);
+            FlowBtn(tools, "📂  เปิดไฟล์", 112, OnOpenFile, Theme.Blue);
+            FlowBtn(tools, "💾  บันทึกไฟล์", 124, OnSaveFile, Theme.Blue);
+            FlowBtn(tools, "🔍  ข้อมูล ECU", 126, OnEcuInfo, Theme.Blue);
+            FlowBtn(tools, "⬇  อ่าน ECU", 112, OnReadFlash, Color.FromArgb(14, 155, 214));
+            FlowBtn(tools, "⚡  เขียน ECU", 116, OnWriteFlash, Color.FromArgb(150, 62, 62));
+            FlowBtn(tools, "🔎  อ่าน DTC", 112, OnReadDtc, Theme.Blue);
+            FlowBtn(tools, "🗑  ลบ DTC", 100, OnClearDtc, Theme.Blue);
+
+            // ===== ขวา: อุปกรณ์ + โปรไฟล์ =====
+            var conn = MakeFlow(rx, top + 88, rw, 84);
+            FlowLbl(conn, "Interface:", 70);
+            cboIface = ThemeCombo(conn, 0, 0, 200);
+            cboIface.Margin = new Padding(0, 3, 6, 8);
+            FlowBtn(conn, "รีเฟรช", 70, OnRefresh, Color.FromArgb(44, 72, 120));
+            FlowBtn(conn, "เชื่อมต่อ", 96, OnConnect, Theme.Blue);
+            FlowBtn(conn, "ตัดการเชื่อมต่อ", 128, OnDisconnect, Color.FromArgb(64, 80, 116));
+            conn.SetFlowBreak(conn.Controls[conn.Controls.Count - 1], true);
+            FlowLbl(conn, "โปรไฟล์:", 70);
+            cboProf = ThemeCombo(conn, 0, 0, 200);
+            cboProf.Margin = new Padding(0, 3, 6, 8);
             cboProf.SelectedIndexChanged += OnProfChanged;
-            NiceBtnIn(pnlLeft, "แก้ไข", 206, 163, 80, OnEditProfile, Color.FromArgb(44, 72, 120));
-            lblProfState = SubLbl(pnlLeft, "", 12, 198);
-            lblProfState.Width = 276;
-            SubLbl(pnlLeft, "อุปกรณ์ (J2534)", 12, 226);
-            cboIface = ThemeCombo(pnlLeft, 12, 246, 188);
-            NiceBtnIn(pnlLeft, "รีเฟรช", 206, 243, 80, OnRefresh, Color.FromArgb(44, 72, 120));
-            NiceBtnIn(pnlLeft, "เชื่อมต่อ", 12, 286, 134, OnConnect, Color.FromArgb(30, 111, 224));
-            NiceBtnIn(pnlLeft, "ตัดการเชื่อมต่อ", 152, 286, 134, OnDisconnect, Color.FromArgb(64, 80, 116));
-            lblConn = SubLbl(pnlLeft, "สถานะ: ยังไม่ได้เชื่อมต่อ", 12, 330);
-            lblConn.Width = 276;
-            lblV = new Label();
-            lblV.Text = "โวลต์  --.- V";
-            lblV.ForeColor = Color.FromArgb(120, 230, 160);
-            lblV.Font = new Font(UiFont, 14f, FontStyle.Bold);
-            lblV.SetBounds(12, 352, 276, 28);
-            lblV.BackColor = Color.Transparent;
-            pnlLeft.Controls.Add(lblV);
+            FlowBtn(conn, "แก้ไขโปรไฟล์", 112, OnEditProfile, Color.FromArgb(44, 72, 120));
+            lblProfState = FlowLbl(conn, "", 260);
+            lblProfState.TextAlign = ContentAlignment.MiddleLeft;
 
-            CapLbl(pnlLeft, "รหัสข้อผิดพลาด (DTC)", 12, 392, Color.FromArgb(230, 170, 70));
-            NiceBtnIn(pnlLeft, "อ่าน DTC", 12, 418, 134, OnReadDtc, Color.FromArgb(14, 155, 214));
-            NiceBtnIn(pnlLeft, "ลบ DTC", 152, 418, 134, OnClearDtc, Color.FromArgb(64, 80, 116));
-            SubLbl(pnlLeft, "ผลลัพธ์ DTC/การทำงาน แสดงที่ log ด้านขวา", 12, 460).Width = 276;
+            // ===== ขวา: เครื่องมือเสริม =====
+            var extra = MakeFlow(rx, top + 176, rw, 42);
+            FlowBtn(extra, "ค่าสด (Live)", 112, OnLive, Color.FromArgb(20, 140, 120));
+            FlowBtn(extra, "ประวัติ", 84, OnHistory, Color.FromArgb(44, 72, 120));
+            FlowBtn(extra, "ข้อมูลไฟล์", 100, OnFileInfo, Color.FromArgb(44, 72, 120));
+            FlowBtn(extra, "ซ่อม Checksum", 124, OnFixChecksum, Color.FromArgb(44, 72, 120));
+            FlowBtn(extra, "ปลดล็อคการดูด", 128, OnUnlockRead, Color.FromArgb(110, 80, 150));
 
-            // ===== แท็บขวา =====
-            var tabHost = new Panel();
-            tabHost.SetBounds(328, 72, ClientSize.Width - 328 - 14, ClientSize.Height - 72 - 50);
-            tabHost.BackColor = Color.FromArgb(12, 19, 36);
-            tabHost.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Controls.Add(tabHost);
-            tabHost.Paint += (se, pe) =>
-            {
-                using (var pen = new Pen(Color.FromArgb(48, 84, 148)))
-                {
-                    pe.Graphics.DrawRectangle(pen, 0, 0, tabHost.Width - 1, tabHost.Height - 1);
-                    pe.Graphics.DrawLine(pen, 0, 44, tabHost.Width, 44);
-                }
-                using (var pen = new Pen(Color.FromArgb(45, 140, 255), 2f))
-                {
-                    pe.Graphics.DrawLine(pen, 1, 1, tabHost.Width - 2, 1);
-                }
-            };
-            var tFlash = new Panel();
-            tFlash.SetBounds(1, 45, tabHost.Width - 2, tabHost.Height - 46);
-            tFlash.BackColor = Color.FromArgb(12, 19, 36);
-            tFlash.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            tabHost.Controls.Add(tFlash);
-            var tLive = new Panel();
-            tLive.SetBounds(1, 45, tabHost.Width - 2, tabHost.Height - 46);
-            tLive.BackColor = Color.FromArgb(12, 19, 36);
-            tLive.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            tabHost.Controls.Add(tLive);
-            pages = new Panel[] { tFlash, tLive };
-            MkTab(tabHost, "อ่าน / เขียน Flash ECU", 0, 10, 200);
-            MkTab(tabHost, "ข้อมูลสด / DTC", 1, 216, 160);
-            SelectTab(0);
-
-            lblEcuType = new Label();
-            lblEcuType.Text = "ประเภท ECU: (เลือกยี่ห้อ/รุ่น)";
-            lblEcuType.ForeColor = Color.White;
-            lblEcuType.Font = new Font(UiFont, 11.5f, FontStyle.Bold);
-            lblEcuType.SetBounds(14, 10, 620, 28);
-            lblEcuType.BackColor = Color.Transparent;
-            lblEcuType.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            tFlash.Controls.Add(lblEcuType);
-            NiceBtnIn(tFlash, "เช็ค Identity ECU", 14, 44, 160, OnEcuInfo, Color.FromArgb(14, 155, 214));
-            NiceBtnIn(tFlash, "ดูดไฟล์", 182, 44, 120, OnReadFlash, Color.FromArgb(44, 62, 100));
-            NiceBtnIn(tFlash, "อัดไฟล์", 310, 44, 120, OnWriteFlash, Color.FromArgb(150, 62, 62));
-            NiceBtnIn(tFlash, "เปิดไฟล์", 14, 86, 108, OnOpenFile, Color.FromArgb(44, 72, 120));
-            NiceBtnIn(tFlash, "บันทึกไฟล์", 130, 86, 108, OnSaveFile, Color.FromArgb(44, 72, 120));
-            NiceBtnIn(tFlash, "ข้อมูลไฟล์", 246, 86, 108, OnFileInfo, Color.FromArgb(44, 72, 120));
-            NiceBtnIn(tFlash, "ซ่อม Checksum", 362, 86, 130, OnFixChecksum, Color.FromArgb(44, 72, 120));
-            NiceBtnIn(tFlash, "ปลดล็อคการดูด", 500, 86, 130, OnUnlockRead, Color.FromArgb(110, 80, 150));
+            // ===== ขวา: หลอดความคืบหน้า + หน้าต่าง log =====
             pbar = new Panel();
-            pbar.SetBounds(14, 130, tFlash.Width - 28, 24);
+            pbar.SetBounds(rx, top + 222, rw, 24);
             pbar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             pbar.Paint += PaintProg;
-            tFlash.Controls.Add(pbar);
+            Controls.Add(pbar);
+            var conFrame = new RoundPanel();
+            conFrame.SetBounds(rx, top + 254, rw, bottom - (top + 254) - 26);
+            conFrame.Fill = Theme.Console;
+            conFrame.Padding = new Padding(10, 8, 4, 8);
+            conFrame.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(conFrame);
             con = new TextBox();
             con.Multiline = true;
-            con.ScrollBars = ScrollBars.Both;
-            con.WordWrap = false;
+            con.ReadOnly = true;
+            con.ScrollBars = ScrollBars.Vertical;
+            con.WordWrap = true;
             con.Font = new Font(UiFont, 9.5f);
-            con.BackColor = Color.FromArgb(10, 16, 30);
+            con.BackColor = Theme.Console;
             con.ForeColor = Color.FromArgb(200, 225, 255);
-            con.BorderStyle = BorderStyle.FixedSingle;
-            con.SetBounds(14, 162, tFlash.Width - 28, tFlash.Height - 162 - 12);
-            con.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            tFlash.Controls.Add(con);
+            con.BorderStyle = BorderStyle.None;
+            con.Dock = DockStyle.Fill;
+            conFrame.Controls.Add(con);
 
-            NiceBtnIn(tLive, "ค่าสด (Live)", 14, 16, 150, OnLive, Color.FromArgb(20, 140, 120));
-            NiceBtnIn(tLive, "ประวัติ", 172, 16, 120, OnHistory, Color.FromArgb(44, 72, 120));
-            SubLbl(tLive, "กด 'ค่าสด' เพื่อดูค่าเรียลไทม์จากกล่อง · รหัส DTC ดูที่แผงซ้าย", 16, 60).Width = 580;
+            // ===== แถบสถานะใต้ log =====
+            lblFileStat = new Label();
+            lblFileStat.SetBounds(rx + 4, bottom - 22, rw - 8, 22);
+            lblFileStat.ForeColor = Theme.Dim;
+            lblFileStat.BackColor = Color.Transparent;
+            lblFileStat.Font = new Font(UiFont, 9f);
+            lblFileStat.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            lblFileStat.AutoEllipsis = true;
+            Controls.Add(lblFileStat);
 
-            // ===== แถบล่าง =====
+            // ===== ท้ายโปรแกรม =====
             lblStatus = new Label();
-            lblStatus.SetBounds(20, ClientSize.Height - 40, 420, 24);
-            lblStatus.ForeColor = Color.FromArgb(150, 185, 220);
+            lblStatus.SetBounds(20, ClientSize.Height - 46, 520, 26);
+            lblStatus.ForeColor = Theme.Dim;
             lblStatus.BackColor = Color.Transparent;
             lblStatus.Font = new Font(UiFont, 9f);
+            lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             lblStatus.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             Controls.Add(lblStatus);
-            lblLic = new Label();
-            lblLic.SetBounds(ClientSize.Width - 560, ClientSize.Height - 42, 270, 26);
-            lblLic.ForeColor = Color.FromArgb(120, 230, 160);
-            lblLic.BackColor = Color.Transparent;
-            lblLic.Font = new Font(UiFont, 9f, FontStyle.Bold);
-            lblLic.TextAlign = ContentAlignment.MiddleRight;
-            lblLic.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            Controls.Add(lblLic);
-            var bUpd = NiceButton("ตรวจอัปเดต", ClientSize.Width - 278, ClientSize.Height - 44, 128, OnCheckUpdate, Color.FromArgb(44, 72, 120));
+            var bUpd = NiceButton("ตรวจอัปเดต", ClientSize.Width - 278, ClientSize.Height - 50, 128, OnCheckUpdate, Color.FromArgb(44, 72, 120));
             bUpd.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            var bSet = NiceButton("ตั้งค่า", ClientSize.Width - 142, ClientSize.Height - 44, 128, OnSettings, Color.FromArgb(30, 111, 224));
+            var bSet = NiceButton("ตั้งค่า", ClientSize.Width - 142, ClientSize.Height - 50, 128, OnSettings, Theme.Blue);
             bSet.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
 
             BuildCatalog();
+            BuildBrandPills();
             RefreshStatus();
+            UpdateFileStatus();
             vtmr = new Timer();
             vtmr.Interval = 2000;
             vtmr.Tick += OnVTick;
@@ -250,10 +229,153 @@ namespace JetFlash.Jet
             Resize += OnFormResize;
 
             Log(AppInfo.APP_NAME + " V" + AppInfo.VERSION + " พร้อมใช้งาน");
-            Log("เลือกยี่ห้อ/รุ่น ทางซ้าย แล้วกดเชื่อมต่อ");
-            if (cboBrand.Items.Count > 0)
-                cboBrand.SelectedIndex = 0;
+            Log("เลือกยี่ห้อ → โมดูลทางซ้าย แล้วกดเชื่อมต่อ");
+            if (brandOrder.Count > 0)
+                SelectBrand(brandOrder[0]);
             OnRefresh(null, null);
+        }
+
+        // ---------- ตัวช่วยสร้าง UI ----------
+        private PillLabel MakePill(string text, int w, Color border, bool solid, Color fore)
+        {
+            var p = new PillLabel();
+            p.Text = text;
+            p.Border = border;
+            p.Solid = solid;
+            p.ForeColor = fore;
+            p.Font = new Font(UiFont, 9f, solid ? FontStyle.Bold : FontStyle.Regular);
+            p.Size = new Size(w, 28);
+            p.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Controls.Add(p);
+            return p;
+        }
+        private FlowLayoutPanel MakeFlow(int x, int y, int w, int h)
+        {
+            var f = new FlowLayoutPanel();
+            f.SetBounds(x, y, w, h);
+            f.BackColor = Theme.Bg;
+            f.WrapContents = true;
+            f.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(f);
+            return f;
+        }
+        private Button FlowBtn(FlowLayoutPanel f, string text, int w, EventHandler h, Color col)
+        {
+            var b = NiceBtnIn(f, text, 0, 0, w, h, col);
+            b.Margin = new Padding(0, 0, 8, 8);
+            return b;
+        }
+        private Label FlowLbl(FlowLayoutPanel f, string text, int w)
+        {
+            var l = new Label();
+            l.Text = text;
+            l.ForeColor = Theme.Dim;
+            l.BackColor = Color.Transparent;
+            l.Font = new Font(UiFont, 9.5f);
+            l.Size = new Size(w, 34);
+            l.TextAlign = ContentAlignment.MiddleRight;
+            l.Margin = new Padding(0, 0, 6, 8);
+            f.Controls.Add(l);
+            return l;
+        }
+
+        // ---------- ยี่ห้อ / โมดูล ----------
+        private void BuildBrandPills()
+        {
+            brandHost.Controls.Clear();
+            brandPills.Clear();
+            int y = 0;
+            foreach (var br in brandOrder)
+            {
+                var p = new BrandPill();
+                p.Text = br;
+                p.Font = new Font(UiFont, 8.5f, FontStyle.Bold);
+                p.SetBounds(0, y, 100, 32);
+                p.Click += (se, ev) => SelectBrand(((BrandPill)se).Text);
+                brandHost.Controls.Add(p);
+                brandPills.Add(p);
+                y += 38;
+            }
+        }
+
+        private void SelectBrand(string br)
+        {
+            if (busy || !catalog.ContainsKey(br))
+                return;
+            curBrand = br;
+            foreach (var p in brandPills)
+            {
+                p.Active = p.Text == br;
+                p.Invalidate();
+            }
+            cardHost.SuspendLayout();
+            cardHost.Controls.Clear();
+            cards.Clear();
+            var list = catalog[br];
+            for (int i = 0; i < list.Count; i++)
+            {
+                var m = list[i];
+                var c = new ModuleCard();
+                c.Title = m.Label;
+                c.Font = new Font(UiFont, 9f, FontStyle.Bold);
+                c.ChipFont = new Font(UiFont, 8f);
+                c.Chips.Add(m.Protocol == J2534Device.ISO15765 ? "CAN " + m.Baud / 1000 + "k" : "K-Line Pin 7");
+                if (!string.IsNullOrEmpty(m.Chip))
+                    c.Chips.Add(m.Chip);
+                c.Tag = i;
+                c.Click += (se, ev) => SelectModel((int)((ModuleCard)se).Tag);
+                cardHost.Controls.Add(c);
+                cards.Add(c);
+            }
+            cardHost.ResumeLayout();
+            LayoutCards();
+            if (list.Count > 0)
+                SelectModel(0);
+        }
+
+        private void LayoutCards()
+        {
+            if (cardHost is null)
+                return;
+            int w = cardHost.ClientSize.Width - 2;
+            if (w < 60)
+                return;
+            int y = cardHost.AutoScrollPosition.Y + 2;
+            foreach (var c in cards)
+            {
+                int h = c.MeasureHeight(w);
+                c.SetBounds(1, y, w, h);
+                y += h + 8;
+            }
+        }
+
+        private void SelectModel(int idx)
+        {
+            if (busy || curBrand is null || !catalog.ContainsKey(curBrand) || idx < 0 || idx >= catalog[curBrand].Count)
+                return;
+            curMod = catalog[curBrand][idx];
+            for (int i = 0; i < cards.Count; i++)
+            {
+                cards[i].Selected = i == idx;
+                cards[i].Invalidate();
+            }
+            string pn = curMod.Protocol == J2534Device.ISO15765 ? "CAN 500k" : "K-Line 10400";
+            Log("เลือกโมดูล: " + curMod.Label + "  [" + pn + " · " + curMod.Chip + "]");
+            if (cboProf is not null)
+                ReloadProfiles("");
+            UpdateFileStatus();
+        }
+
+        // แถบสถานะใต้ log: ไฟล์ / ขนาด / CRC32 / โมดูล
+        private void UpdateFileStatus()
+        {
+            if (lblFileStat is null)
+                return;
+            string f = fileBuf is null ? "—" : Path.GetFileName(fileName ?? "");
+            string sz = fileBuf is null ? "—" : fileBuf.Length.ToString("N0") + " B";
+            string crc = fileBuf is null ? "—" : BinTools.Crc32(fileBuf).ToString("X8");
+            string md = curMod is null ? "—" : curMod.Label;
+            lblFileStat.Text = "ไฟล์: " + f + "      ขนาด: " + sz + "      CRC32: " + crc + "      โมดูล: " + md;
         }
 
         private void OnFormResize(object s, EventArgs e)
@@ -307,30 +429,6 @@ namespace JetFlash.Jet
             {
                 var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height);
                 TextRenderer.DrawText(e.Graphics, c.GetItemText(c.Items[e.Index]), c.Font, r, Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            }
-        }
-        private void MkTab(Control host, string text, int idx, int x, int w)
-        {
-            var l = new Label();
-            l.Text = text;
-            l.Tag = idx;
-            l.TextAlign = ContentAlignment.MiddleCenter;
-            l.Font = new Font(UiFont, 10f, FontStyle.Bold);
-            l.SetBounds(x, 8, w, 36);
-            l.Cursor = Cursors.Hand;
-            l.Click += (o, ev) => SelectTab(Convert.ToInt32(((Label)o).Tag));
-            host.Controls.Add(l);
-            tabLbls.Add(l);
-        }
-        private void SelectTab(int i)
-        {
-            for (int k = 0, loopTo = pages.Length - 1; k <= loopTo; k++)
-                pages[k].Visible = k == i;
-            foreach (var l in tabLbls)
-            {
-                bool isSel = Convert.ToInt32(l.Tag) == i;
-                l.BackColor = isSel ? Color.FromArgb(30, 111, 224) : Color.FromArgb(22, 34, 58);
-                l.ForeColor = isSel ? Color.White : Color.FromArgb(150, 185, 220);
             }
         }
         // ฟอนต์ที่มีอักษรไทยในตัว (กันไทยตัวเล็ก/เพี้ยนเวลาปนอังกฤษ)
@@ -401,6 +499,18 @@ namespace JetFlash.Jet
             btnMin.BringToFront();
             btnMax.BringToFront();
             btnClose.BringToFront();
+            // ป้ายหัวโปรแกรม (ขวาบน ก่อนปุ่มย่อ/ขยาย/ปิด)
+            if (pillConn is not null)
+            {
+                int px = btnMin.Left - 14;
+                int py = 18;
+                foreach (var pl in new[] { pillConn, pillLic, pillVolt })
+                {
+                    px -= pl.Width;
+                    pl.Location = new Point(px, py);
+                    px -= 10;
+                }
+            }
         }
 
         protected override void WndProc(ref Message m)
@@ -643,7 +753,7 @@ namespace JetFlash.Jet
         {
             var g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle, Color.FromArgb(12, 19, 36), Color.FromArgb(5, 9, 18), 90.0f))
+            using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle, Color.FromArgb(13, 22, 40), Color.FromArgb(7, 12, 24), 90.0f))
             {
                 g.FillRectangle(b, ClientRectangle);
             }
@@ -651,7 +761,7 @@ namespace JetFlash.Jet
             float u = uiScale;
             int hh = (int)Math.Round(62f * u);
             var hdr = new Rectangle(0, 0, ClientSize.Width, hh);
-            using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(hdr, Color.FromArgb(20, 44, 92), Color.FromArgb(10, 22, 48), 90.0f))
+            using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(hdr, Color.FromArgb(19, 35, 64), Color.FromArgb(13, 22, 40), 0.0f))
             {
                 g.FillRectangle(b, hdr);
             }
@@ -672,14 +782,23 @@ namespace JetFlash.Jet
                     g.FillEllipse(lb, (int)Math.Round(20f * u), (int)Math.Round(16f * u), (int)Math.Round(30f * u), (int)Math.Round(30f * u));
                 }
             }
-            using (var f = new Font("Segoe UI", 17f * u, FontStyle.Bold))
+            // ชื่อ: JET (ฟ้าอ่อน) FLASH (ฟ้า) + ร้าน
+            using (var f = new Font("Segoe UI", 19f * u, FontStyle.Bold))
             {
-                g.DrawString("JET FLASH", f, Brushes.White, 70f * u, 10f * u);
+                float x0 = 72f * u, y0 = 10f * u;
+                TextRenderer.DrawText(g, "JET", f, new Point((int)x0, (int)y0), Theme.Cyan, TextFormatFlags.NoPadding);
+                int wj = TextRenderer.MeasureText(g, "JET ", f, Size.Empty, TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, "FLASH", f, new Point((int)x0 + wj, (int)y0), Theme.Line, TextFormatFlags.NoPadding);
+                int wf = TextRenderer.MeasureText(g, "FLASH", f, Size.Empty, TextFormatFlags.NoPadding).Width;
+                using (var ft = new Font(UiFont, 9f * u, FontStyle.Bold))
+                    TextRenderer.DrawText(g, AppInfo.SHOP + " · V" + AppInfo.VERSION, ft, new Point((int)x0 + wj + wf + 10, (int)(y0 + 12f * u)), Theme.Dim, TextFormatFlags.NoPadding);
             }
-            using (var f = new Font("Segoe UI", 9f * u))
-            {
-                g.DrawString("V" + AppInfo.VERSION + "   " + AppInfo.SHOP, f, new SolidBrush(Color.FromArgb(150, 185, 220)), 72f * u, 38f * u);
-            }
+            // เส้นท้ายโปรแกรม + กรอบนอก
+            using (var pen = new Pen(Color.FromArgb(70, 45, 140, 255)))
+                g.DrawLine(pen, 0, ClientSize.Height - 56, ClientSize.Width, ClientSize.Height - 56);
+            if (WindowState != FormWindowState.Maximized)
+                using (var pen = new Pen(Theme.Line, 2f))
+                    g.DrawRectangle(pen, 1, 1, ClientSize.Width - 2, ClientSize.Height - 2);
         }
 
         private void DrawCard(Graphics g, Control ctrl)
@@ -733,7 +852,7 @@ namespace JetFlash.Jet
             if (!catalog.ContainsKey(brand))
             {
                 catalog[brand] = new List<ModuleCfg>();
-                cboBrand.Items.Add(brand);
+                brandOrder.Add(brand);
             }
             catalog[brand].Add(new ModuleCfg(label, proto, baud, chip));
         }
@@ -783,33 +902,6 @@ namespace JetFlash.Jet
             AddCat("CHEVROLET", "Trailblazer (CAN)", CAN, 500000U, "Delphi MT80");
         }
 
-        private void OnBrandChanged(object s, EventArgs e)
-        {
-            cboModel.Items.Clear();
-            string br = (cboBrand.SelectedItem as string);
-            if (br is not null && catalog.ContainsKey(br))
-            {
-                foreach (var m in catalog[br])
-                    cboModel.Items.Add(m.Label);
-                if (cboModel.Items.Count > 0)
-                    cboModel.SelectedIndex = 0;
-            }
-        }
-
-        private void OnModelChanged(object s, EventArgs e)
-        {
-            string br = (cboBrand.SelectedItem as string);
-            int idx = cboModel.SelectedIndex;
-            if (br is null || idx < 0 || !catalog.ContainsKey(br) || idx >= catalog[br].Count)
-                return;
-            curMod = catalog[br][idx];
-            string pn = curMod.Protocol == J2534Device.ISO15765 ? "CAN 500k" : "K-Line 10400";
-            if (lblEcuType is not null)
-                lblEcuType.Text = "ประเภท ECU: " + curMod.Label + "  [" + pn + " · " + curMod.Chip + "]";
-            Log("เลือกโมดูล: " + curMod.Label + "  [" + pn + " · " + curMod.Chip + "]");
-            if (cboProf is not null)
-                ReloadProfiles("");
-        }
 
         // ----- interface / โวลต์ -----
         private void OnRefresh(object s, EventArgs e)
@@ -893,7 +985,10 @@ namespace JetFlash.Jet
         private void RefreshStatus()
         {
             lblStatus.Text = AppInfo.APP_NAME + "  V" + AppInfo.VERSION + "   ·   " + Config.GetVal("SHOP", AppInfo.SHOP);
-            lblLic.Text = "License: " + Lic.LicenseExpiry();
+            pillLic.Text = "License: " + Lic.LicenseExpiry();
+            pillLic.ForeColor = Lic.IsLicensed() ? Theme.Ok : Theme.Warn;
+            pillLic.Border = Lic.IsLicensed() ? Theme.Line : Theme.Warn;
+            pillLic.Invalidate();
         }
 
         // ----- เมนูตั้งค่า (ติดต่อร้าน / License) -----
@@ -959,10 +1054,15 @@ namespace JetFlash.Jet
         private void OnVTick(object s, EventArgs e)
         {
             bool conn = dev is not null && dev.IsConnected;
-            if (lblConn is not null)
+            if (pillConn is not null)
             {
-                lblConn.Text = conn ? "สถานะ: เชื่อมต่อแล้ว" : "สถานะ: ยังไม่ได้เชื่อมต่อ";
-                lblConn.ForeColor = conn ? Color.FromArgb(120, 230, 160) : Color.FromArgb(150, 185, 220);
+                string t = conn ? "● เชื่อมต่อแล้ว" : "● ยังไม่เชื่อมต่อ";
+                if (pillConn.Text != t)
+                {
+                    pillConn.Text = t;
+                    pillConn.Border = conn ? Theme.Ok : Theme.Warn;
+                    pillConn.Invalidate();
+                }
             }
             if (busy) return;   // งานเบื้องหลังใช้สายอยู่ — ห้ามส่งคำสั่งซ้อน
             if (conn && dev.IsKLine)
@@ -971,13 +1071,13 @@ namespace JetFlash.Jet
             {
                 double v = dev.ReadVBatt();
                 if (v >= 0d)
-                    lblV.Text = "โวลต์: " + v.ToString("0.0") + " V";
+                    pillVolt.Text = "⚡ โวลต์ " + v.ToString("0.0") + " V";
                 else
-                    lblV.Text = "โวลต์: --.- V";
+                    pillVolt.Text = "⚡ โวลต์ --.- V";
             }
             else
             {
-                lblV.Text = "โวลต์: --.- V";
+                pillVolt.Text = "⚡ โวลต์ --.- V";
             }
         }
 
@@ -1056,7 +1156,7 @@ namespace JetFlash.Jet
             try
             {
                 dev.CloseAll();
-                lblV.Text = "โวลต์: --.- V";
+                pillVolt.Text = "⚡ โวลต์ --.- V";
                 Log("ตัดการเชื่อมต่อแล้ว");
             }
             catch (Exception ex)
@@ -1361,8 +1461,10 @@ namespace JetFlash.Jet
                 b.Enabled = !on;
                 b.Invalidate();
             }
-            foreach (var c in new Control[] { cboBrand, cboModel, cboProf, cboIface })
+            foreach (var c in new Control[] { cboProf, cboIface })
                 if (c != null) c.Enabled = !on;
+            foreach (var bp in brandPills) bp.Enabled = !on;
+            foreach (var cd in cards) cd.Enabled = !on;
             Cursor = on ? Cursors.AppStarting : Cursors.Default;
         }
 
@@ -1964,6 +2066,7 @@ namespace JetFlash.Jet
                             File.WriteAllBytes(d.FileName, img);
                             fileBuf = img;
                             fileName = d.FileName;
+                            UpdateFileStatus();
                             Log("  บันทึก -> " + d.FileName);
                             Hist.Add("ดูดไฟล์ [" + p.Name + "] " + img.Length + " bytes -> " + d.FileName);
                         }
@@ -1971,6 +2074,7 @@ namespace JetFlash.Jet
                         {
                             fileBuf = img;
                             fileName = suggested;
+                            UpdateFileStatus();
                             Log("  ยังไม่บันทึก — ไฟล์อยู่ในโปรแกรมแล้ว กด 'บันทึกไฟล์' ได้ภายหลัง");
                         }
                     }
@@ -2366,7 +2470,7 @@ namespace JetFlash.Jet
             else
             {
                 string model = curMod is not null ? curMod.Label : "รุ่นใหม่";
-                string brand = cboBrand.SelectedItem is not null ? (cboBrand.SelectedItem as string) : "";
+                string brand = curBrand ?? "";
                 string nm = (brand + " " + model).Trim();
                 pth = Path.Combine(FlashProfiles.UserDir(), FlashProfiles.SafeFileName(nm) + ".jfp");
                 if (File.Exists(pth))
@@ -2399,6 +2503,7 @@ namespace JetFlash.Jet
                 return;
             fileName = d.FileName;
             fileBuf = File.ReadAllBytes(fileName);
+            UpdateFileStatus();
             Log("\r\n" + "เปิดไฟล์: " + Path.GetFileName(fileName) + " (" + fileBuf.Length.ToString("N0") + " bytes)");
         }
         private void OnSaveFile(object s, EventArgs e)
