@@ -194,6 +194,7 @@ namespace JetFlash.Jet
             NiceBtnIn(tFlash, "บันทึกไฟล์", 130, 86, 108, OnSaveFile, Color.FromArgb(44, 72, 120));
             NiceBtnIn(tFlash, "ข้อมูลไฟล์", 246, 86, 108, OnFileInfo, Color.FromArgb(44, 72, 120));
             NiceBtnIn(tFlash, "ซ่อม Checksum", 362, 86, 130, OnFixChecksum, Color.FromArgb(44, 72, 120));
+            NiceBtnIn(tFlash, "ปลดล็อคการดูด", 500, 86, 130, OnUnlockRead, Color.FromArgb(110, 80, 150));
             pbar = new Panel();
             pbar.SetBounds(14, 130, tFlash.Width - 28, 24);
             pbar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -1810,6 +1811,59 @@ namespace JetFlash.Jet
             return true;
         }
 
+        // รันคำสั่งล็อค/ปลดล็อคการดูดของโปรไฟล์ (เข้า session + ปลดล็อค security ก่อน)
+        private bool RunLockCommand(FlashProfile p, bool lockOn)
+        {
+            if (!EnterSession(p.LockSession, lockOn ? "lock" : "unlock"))
+                return false;
+            if (!SecurityAccess(p))
+                return false;
+            var rg = p.Regions.Count > 0 ? p.Regions[0] : new FlashRegion();
+            if (lockOn)
+            {
+                if (!string.IsNullOrEmpty(p.LockRaw))
+                    return RunRaw(p.LockRaw, p, rg, "lock-read");
+                return RunRoutine(p.LockRoutine, null, "lock-read");
+            }
+            if (!string.IsNullOrEmpty(p.UnlockRaw))
+                return RunRaw(p.UnlockRaw, p, rg, "unlock-read");
+            return RunRoutine(p.UnlockRoutine, null, "unlock-read");
+        }
+
+        private void OnUnlockRead(object s, EventArgs e)
+        {
+            if (busy)
+                return;
+            if (!RequireLicense())
+                return;
+            if (!ProfileReady(false) || !ConnectedForProfile())
+                return;
+            var p = curProf;
+            if (!p.HasUnlockCommand)
+            {
+                string how = p.LockPatches.Count > 0
+                    ? "รุ่นนี้ล็อคด้วยการแก้ไฟล์ (LockPatch)" + "\r\n" + "วิธีปลดล็อค: กด 'อัดไฟล์' แล้วตอบ 'ไม่' ตอนถามล็อค — ไฟล์ที่อัดทับจะไม่มี patch"
+                    : "โปรไฟล์ '" + p.Name + "' ยังไม่มีคำสั่งปลดล็อค (UnlockRoutine / UnlockRaw)";
+                JfMsg.Show(how, "ปลดล็อคการดูด", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (JfMsg.Show("ปลดล็อคการดูดไฟล์ของกล่องนี้?" + "\r\n" + "หลังปลดล็อค เครื่องมืออื่นจะดูดไฟล์ได้อีก", "ปลดล็อคการดูด", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            RunJob("unlock", () =>
+            {
+                Log("\r\n" + "[ปลดล็อคการดูด] " + p.Name);
+                if (RunLockCommand(p, false))
+                {
+                    Log("  ✓ ปลดล็อคแล้ว");
+                    Hist.Add("ปลดล็อคการดูด [" + p.Name + "]");
+                }
+                else
+                {
+                    Log("  ✗ ปลดล็อคไม่สำเร็จ");
+                }
+            });
+        }
+
         private void OnReadFlash(object s, EventArgs e)
         {
             if (busy)
@@ -1948,10 +2002,37 @@ namespace JetFlash.Jet
                 Log("  ยกเลิก");
                 return;
             }
+            // ---- ล็อคการดูดไฟล์ (ถามทุกครั้งที่อัด) ----
             bool lockIt = false;
-            if (p.LockRoutine != 0)
+            if (p.HasLock)
             {
-                lockIt = MsgUI("ล็อคการอ่าน ECU หลังอัดเสร็จหรือไม่?" + "\r\n" + "(กันคนอื่นดูดไฟล์จูนออกไป)", "ล็อคการอ่าน", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                lockIt = MsgUI("ล็อคการดูดไฟล์หลังอัดเสร็จหรือไม่?" + "\r\n" + "(กันคนอื่นดูดไฟล์จูนของร้านออกไป)" + "\r\n\r\n" +
+                               "วิธีของรุ่นนี้: " + p.LockMethodText() + "\r\n" +
+                               (p.HasUnlockCommand ? "ปลดล็อคภายหลังได้ด้วยปุ่ม 'ปลดล็อคการดูด'" : "ปลดล็อคภายหลัง = อัดไฟล์ทับแบบไม่ล็อค"),
+                               "ล็อคการดูดไฟล์", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            }
+            else
+            {
+                var ans = MsgUI("ล็อคการดูดไฟล์หลังอัดเสร็จหรือไม่?" + "\r\n\r\n" +
+                                "⚠️ โปรไฟล์ '" + p.Name + "' ยังไม่มีวิธีล็อคของกล่องรุ่นนี้" + "\r\n" +
+                                "(ตั้งได้ในโปรไฟล์: LockRoutine / LockRaw / LockPatch)" + "\r\n\r\n" +
+                                "กด 'ใช่' = อัดต่อแบบไม่ล็อค · 'ไม่' = ยกเลิก",
+                                "ล็อคการดูดไฟล์", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (ans != DialogResult.Yes) { Log("  ยกเลิก"); return; }
+            }
+            if (lockIt)
+            {
+                Log("  ล็อคการดูด: " + p.LockMethodText());
+                if (p.LockPatches.Count > 0)
+                {
+                    data = p.ApplyLockPatches(data);
+                    foreach (var lp in p.LockPatches)
+                        Log("    patch ไฟล์ 0x" + lp.FileOff.ToString("X") + " (" + lp.Bytes.Length + " bytes)");
+                }
+            }
+            else
+            {
+                Log("  ไม่ล็อคการดูด");
             }
 
             bool started = false;
@@ -2059,8 +2140,6 @@ namespace JetFlash.Jet
                     if (!RunRoutine(p.CheckRoutine, null, "check"))
                         throw new Exception("ตรวจหลังเขียน (check) ไม่ผ่าน");
                 }
-                if (lockIt)
-                    RunRoutine(p.LockRoutine, null, "lock-read");
                 finished = true;
                 if (p.ResetAfter)
                     Uds(new byte[] { 0x11, 0x1 }, 3000);
@@ -2086,7 +2165,10 @@ namespace JetFlash.Jet
                         back = ReadImage(p, "กำลังตรวจซ้ำ");
                     if (back is null)
                     {
-                        Log("  ! อ่านกลับไม่ได้ — ตรวจซ้ำไม่ได้ (การอัดจบแล้ว ลองดูดไฟล์เทียบเองอีกครั้ง)");
+                        if (lockIt && p.LockPatches.Count > 0)
+                            Log("  อ่านกลับไม่ได้ — เป็นไปตามคาด เพราะไฟล์ถูกล็อคการดูดด้วย patch แล้ว");
+                        else
+                            Log("  ! อ่านกลับไม่ได้ — ตรวจซ้ำไม่ได้ (การอัดจบแล้ว ลองดูดไฟล์เทียบเองอีกครั้ง)");
                     }
                     else
                     {
@@ -2114,6 +2196,26 @@ namespace JetFlash.Jet
                             MsgUI("อ่านกลับแล้วข้อมูลไม่ตรงกับไฟล์ " + bad.ToString("N0") + " bytes" + "\r\n" + "ห้ามดับสวิตช์ — อัดซ้ำอีกครั้งทันที", "ตรวจซ้ำไม่ผ่าน", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
+                }
+                // ---- ล็อคการดูด (ทำหลังตรวจซ้ำ เพราะล็อคแล้วจะอ่านกลับไม่ได้) ----
+                if (lockIt && p.HasLockCommand)
+                {
+                    Log("[ล็อคการดูด]");
+                    bool lockedOk = RunLockCommand(p, true);
+                    if (lockedOk)
+                    {
+                        Log("  ✓ ล็อคการดูดแล้ว");
+                        Hist.Add("ล็อคการดูด [" + p.Name + "] หลังอัด " + srcName);
+                    }
+                    else
+                    {
+                        Log("  ✗ ล็อคไม่สำเร็จ — ไฟล์อัดลงแล้วตามปกติ แต่กล่องยังดูดได้");
+                        MsgUI("อัดไฟล์สำเร็จ แต่ล็อคการดูดไม่สำเร็จ" + "\r\n" + "ดูสาเหตุใน log (รหัส NRC)", "ล็อคไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+                else if (lockIt)
+                {
+                    Hist.Add("ล็อคการดูด (patch) [" + p.Name + "] " + srcName);
                 }
                 SetProgress("อัดไฟล์เสร็จ", 100);
             }

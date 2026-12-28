@@ -54,6 +54,39 @@ namespace JetFlash.Jet
         public int CheckRoutine = 0;
         public string CheckRaw = "";
         public int LockRoutine = 0;
+        // ----- ล็อคการดูดไฟล์ -----
+        public string LockRaw = "";
+        public byte LockSession = 0x3;
+        public int UnlockRoutine = 0;
+        public string UnlockRaw = "";
+        public List<LockPatch> LockPatches = new List<LockPatch>();
+
+        public class LockPatch
+        {
+            public uint FileOff;
+            public byte[] Bytes;
+        }
+
+        // มีวิธีล็อคการดูดที่ร้านกำหนดไว้หรือไม่
+        public bool HasLock => LockRoutine != 0 || !string.IsNullOrEmpty(LockRaw) || LockPatches.Count > 0;
+        public bool HasLockCommand => LockRoutine != 0 || !string.IsNullOrEmpty(LockRaw);
+        public bool HasUnlockCommand => UnlockRoutine != 0 || !string.IsNullOrEmpty(UnlockRaw);
+        public string LockMethodText()
+        {
+            var parts = new List<string>();
+            if (LockRoutine != 0) parts.Add("routine " + LockRoutine.ToString("X4") + " ในกล่อง");
+            if (!string.IsNullOrEmpty(LockRaw)) parts.Add("คำสั่ง " + LockRaw);
+            if (LockPatches.Count > 0) parts.Add("แก้ไฟล์ " + LockPatches.Count + " จุดก่อนอัด");
+            return parts.Count == 0 ? "-" : string.Join(" + ", parts);
+        }
+        // คืนสำเนาไฟล์ที่ใส่ patch ล็อคแล้ว (ไฟล์ต้นฉบับไม่ถูกแก้)
+        public byte[] ApplyLockPatches(byte[] data)
+        {
+            var copy = (byte[])data.Clone();
+            foreach (var lp in LockPatches)
+                Array.Copy(lp.Bytes, 0, copy, (int)lp.FileOff, lp.Bytes.Length);
+            return copy;
+        }
         public bool PreProg = true;
         public bool ResetAfter = true;
         public bool VerifyAfterWrite = true;
@@ -248,6 +281,45 @@ namespace JetFlash.Jet
                         case "checkraw":
                             p.CheckRaw = v;
                             break;
+                        case "lockraw":
+                            p.LockRaw = v;
+                            break;
+                        case "locksession":
+                            if (HexVal(v, ref u))
+                                p.LockSession = (byte)(u & 0xFF);
+                            break;
+                        case "unlockroutine":
+                            if (HexVal(v, ref u))
+                                p.UnlockRoutine = (int)u;
+                            break;
+                        case "unlockraw":
+                            p.UnlockRaw = v;
+                            break;
+                        case "lockpatch":
+                            {
+                                int comma = v.IndexOf(',');
+                                uint off = 0;
+                                if (comma <= 0 || !HexVal(v.Substring(0, comma), ref off))
+                                {
+                                    p.ParseErrors.Add("บรรทัด " + ln + ": LockPatch ต้องเป็น fileOffset,ไบต์ hex เช่น 1F000,00 01");
+                                    break;
+                                }
+                                string hx = v.Substring(comma + 1).Replace(" ", "").Replace("-", "");
+                                if (hx.Length == 0 || hx.Length % 2 != 0)
+                                {
+                                    p.ParseErrors.Add("บรรทัด " + ln + ": LockPatch ไบต์ต้องเป็น hex คู่");
+                                    break;
+                                }
+                                var bytes = new byte[hx.Length / 2];
+                                bool okHex = true;
+                                for (int bi = 0; bi < bytes.Length; bi++)
+                                {
+                                    if (!byte.TryParse(hx.Substring(bi * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out bytes[bi])) { okHex = false; break; }
+                                }
+                                if (!okHex) { p.ParseErrors.Add("บรรทัด " + ln + ": LockPatch มีตัวอักษรที่ไม่ใช่ hex"); break; }
+                                p.LockPatches.Add(new LockPatch { FileOff = off, Bytes = bytes });
+                                break;
+                            }
                         case "lockroutine":
                             if (HexVal(v, ref u))
                                 p.LockRoutine = (int)u;
@@ -316,6 +388,11 @@ namespace JetFlash.Jet
                 {
                     errors.Add("หาไฟล์ Seed/Key DLL ไม่เจอ: " + SeedKeyPath());
                 }
+            }
+            foreach (var lp in LockPatches)
+            {
+                if ((long)lp.FileOff + lp.Bytes.Length > ImageSize)
+                    errors.Add("LockPatch ที่ 0x" + lp.FileOff.ToString("X") + " เกินขนาดไฟล์ในโปรไฟล์");
             }
             if (forWrite)
             {
@@ -448,7 +525,17 @@ namespace JetFlash.Jet
             sb.AppendLine("EraseRaw=            # หรือคำสั่งดิบ hex เช่น 31 01 xx xx {ALFID} {ADDR} {SIZE}");
             sb.AppendLine("CheckRoutine=        # routine ตรวจหลังเขียน · ว่าง = ข้าม");
             sb.AppendLine("CheckRaw=");
-            sb.AppendLine("LockRoutine=         # routine ล็อคการอ่าน (ถ้ามี)");
+            sb.AppendLine();
+            sb.AppendLine("# --- ล็อคการดูดไฟล์ (กันคนอื่นดูดไฟล์จูนของร้าน) ---");
+            sb.AppendLine("# ใส่ได้เฉพาะเมื่อรู้วิธีของกล่องรุ่นนี้จากข้อมูลจริง · ไม่ใส่ = ถามแล้วอัดแบบไม่ล็อค");
+            sb.AppendLine("LockRoutine=         # วิธี 1: routine ล็อคในตัวกล่อง (31 01 xxxx) — รันหลังอัดและตรวจซ้ำเสร็จ");
+            sb.AppendLine("LockRaw=             #   หรือคำสั่งดิบ hex เช่น 2E xx xx 01");
+            sb.AppendLine("LockSession=03       # session ที่ใช้ตอนล็อค/ปลดล็อค");
+            sb.AppendLine("UnlockRoutine=       # routine ปลดล็อค (ถ้ามี) ใช้กับปุ่ม 'ปลดล็อคการดูด'");
+            sb.AppendLine("UnlockRaw=");
+            sb.AppendLine("# วิธี 2: แก้ไบต์ในไฟล์ก่อนอัด (ปิดคำสั่งดูดในเฟิร์มแวร์) — ไฟล์ต้นฉบับไม่ถูกแก้");
+            sb.AppendLine("# patch ต้องออกแบบให้ checksum ของกล่องยังถูกต้อง ไม่งั้นรถสตาร์ทไม่ติด");
+            sb.AppendLine("# LockPatch=fileOffset,ไบต์ hex   (ใส่ได้หลายบรรทัด)");
             sb.AppendLine("ResetAfter=1");
             sb.AppendLine("VerifyAfterWrite=1   # อ่านกลับมาเทียบหลังอัด");
             sb.AppendLine();
