@@ -50,19 +50,30 @@ jobs:
         if: steps.ver.outputs.mode != 'skip'
         shell: pwsh
         run: |
-          $f = "JetFlash.vb"
-          $c = Get-Content $f -Raw
+          $f = "src/App/AppInfo.cs"
+          $c = Get-Content $f -Raw -Encoding utf8
           $c = $c.Replace("__VERSION__", "${{ steps.ver.outputs.ver }}")
-          $c = $c.Replace("__SECRET__", "${{ secrets.LICENSE_SECRET }}")
-          Set-Content -Path $f -Value $c -NoNewline
+          if ("${{ steps.ver.outputs.mode }}" -eq "check") {
+            # build ทดสอบจาก branch อื่น: ติดป้ายในชื่อโปรแกรม จะได้ไม่สับสนกับตัวจริง
+            $c = $c.Replace('APP_NAME = "Jet Flash"', 'APP_NAME = "Jet Flash (ทดสอบ)"')
+          }
+          Set-Content -Path $f -Value $c -NoNewline -Encoding utf8
 
-      - name: Setup MSBuild
+      - name: Build (Release, C#)
         if: steps.ver.outputs.mode != 'skip'
-        uses: microsoft/setup-msbuild@v2
+        shell: pwsh
+        run: |
+          dotnet build JetFlash.csproj -c Release -nologo -clp:NoSummary
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item bin\Release\JetFlash.exe | Select-Object Name, Length
 
-      - name: Build (Release)
-        if: steps.ver.outputs.mode != 'skip'
-        run: msbuild JetFlash.vbproj /p:Configuration=Release /p:Platform=AnyCPU
+      - name: Upload test build (branch only)
+        if: steps.ver.outputs.mode == 'check'
+        uses: actions/upload-artifact@v4
+        with:
+          name: JetFlash-test-exe
+          path: bin/Release/JetFlash.exe
+          retention-days: 14
 
       - name: Create GitHub release
         if: steps.ver.outputs.mode == 'release'
