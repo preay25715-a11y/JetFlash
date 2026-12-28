@@ -573,6 +573,7 @@ namespace JetFlash.Jet
             b.MouseLeave += BtnLeave;
             b.Click += handler;
             cont.Controls.Add(b);
+            allBtns.Add(b);
             return b;
         }
 
@@ -603,8 +604,9 @@ namespace JetFlash.Jet
             BtnState st = (BtnState)b.Tag;
             var g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            var top = Shade(st.Base, st.Hover ? 1.35d : 1.12d);
-            var bot = Shade(st.Base, st.Hover ? 1.05d : 0.82d);
+            bool en = b.Enabled;
+            var top = en ? Shade(st.Base, st.Hover ? 1.35d : 1.12d) : Shade(st.Base, 0.55d);
+            var bot = en ? Shade(st.Base, st.Hover ? 1.05d : 0.82d) : Shade(st.Base, 0.45d);
             using (var br = new System.Drawing.Drawing2D.LinearGradientBrush(b.ClientRectangle, top, bot, 90.0f))
             {
                 g.FillRectangle(br, b.ClientRectangle);
@@ -617,7 +619,7 @@ namespace JetFlash.Jet
             {
                 g.DrawLine(pen, 3, b.Height - 2, b.Width - 4, b.Height - 2);
             }
-            TextRenderer.DrawText(g, st.Text, b.Font, b.ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, st.Text, b.Font, b.ClientRectangle, en ? Color.White : Color.FromArgb(140, 160, 185), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         private static Region RoundRegion(int w, int h, int r)
@@ -714,6 +716,11 @@ namespace JetFlash.Jet
 
         private void Log(string s)
         {
+            if (con.InvokeRequired)
+            {
+                try { con.BeginInvoke(new Action(() => Log(s))); } catch (InvalidOperationException) { }
+                return;
+            }
             con.AppendText(s + "\r\n");
             con.SelectionStart = con.TextLength;
             con.ScrollToCaret();
@@ -861,6 +868,11 @@ namespace JetFlash.Jet
 
         private void SetProgress(string label, int pct)
         {
+            if (pbar.InvokeRequired)
+            {
+                try { pbar.BeginInvoke(new Action(() => SetProgress(label, pct))); } catch (InvalidOperationException) { }
+                return;
+            }
             progLabel = label;
             progVal = Math.Max(0, Math.Min(100, pct));
             pbar.Invalidate();
@@ -951,6 +963,7 @@ namespace JetFlash.Jet
                 lblConn.Text = conn ? "สถานะ: เชื่อมต่อแล้ว" : "สถานะ: ยังไม่ได้เชื่อมต่อ";
                 lblConn.ForeColor = conn ? Color.FromArgb(120, 230, 160) : Color.FromArgb(150, 185, 220);
             }
+            if (busy) return;   // งานเบื้องหลังใช้สายอยู่ — ห้ามส่งคำสั่งซ้อน
             if (conn)
             {
                 double v = dev.ReadVBatt();
@@ -1141,6 +1154,8 @@ namespace JetFlash.Jet
                 Log("ยังไม่ได้เชื่อมต่อ");
                 return;
             }
+            RunJob("ecuinfo", () =>
+            {
             try
             {
                 Log("\r\n" + "[ข้อมูล ECU] กำลังอ่าน...");
@@ -1194,6 +1209,7 @@ namespace JetFlash.Jet
             {
                 Log("  ผิดพลาด: " + ex.Message);
             }
+            });
         }
 
         // ----- DTC -----
@@ -1204,6 +1220,8 @@ namespace JetFlash.Jet
                 Log("ยังไม่ได้เชื่อมต่อ");
                 return;
             }
+            RunJob("readdtc", () =>
+            {
             try
             {
                 Log("\r\n" + "[อ่าน DTC]");
@@ -1224,6 +1242,7 @@ namespace JetFlash.Jet
             {
                 Log("ผิดพลาด: " + ex.Message);
             }
+            });
         }
 
         private void OnClearDtc(object s, EventArgs e)
@@ -1233,6 +1252,8 @@ namespace JetFlash.Jet
                 Log("ยังไม่ได้เชื่อมต่อ");
                 return;
             }
+            RunJob("cleardtc", () =>
+            {
             try
             {
                 Log("\r\n" + "[ลบ DTC]");
@@ -1253,11 +1274,79 @@ namespace JetFlash.Jet
             {
                 Log("ผิดพลาด: " + ex.Message);
             }
+            });
         }
 
         // ===================== ดูด/อัด ตาม Flash Profile =====================
         private const int UDS_BLK = 256;         // ขนาดบล็อก fallback ถ้ากล่องไม่บอก maxNumberOfBlockLength
-        private bool busy = false;
+        // ===================== งานเบื้องหลัง (หน้าต่างไม่ค้างระหว่างคุยกับกล่อง) =====================
+        private volatile bool busy = false;
+        private readonly List<Button> allBtns = new List<Button>();
+        private static readonly HashSet<string> freeDuringJob = new HashSet<string> { "บันทึกไฟล์", "ข้อมูลไฟล์", "ประวัติ" };
+
+        // รันงานคุยกับกล่องบนเธรดแยก · ระหว่างทำงานปิดปุ่มที่เกี่ยวกับกล่อง
+        private bool RunJob(string name, Action work)
+        {
+            if (busy) { Log("กำลังทำงานอื่นกับกล่องอยู่ — รอให้เสร็จก่อน"); return false; }
+            busy = true;
+            SetUiBusy(true);
+            var t = new Thread(() =>
+            {
+                try { work(); }
+                catch (Exception ex) { Log("  ผิดพลาด: " + ex.Message); }
+                finally
+                {
+                    busy = false;
+                    OnUi(() => { SetUiBusy(false); SetProgress("พร้อม", 0); });
+                }
+            });
+            t.IsBackground = true;
+            t.Name = "JetFlash-" + name;
+            t.Start();
+            return true;
+        }
+        private void OnUi(Action a)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            if (InvokeRequired) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
+            else a();
+        }
+        private T OnUiWait<T>(Func<T> f)
+        {
+            if (InvokeRequired) return (T)Invoke(f);
+            return f();
+        }
+        // กล่องข้อความจากเธรดงาน (รอคำตอบ)
+        private DialogResult MsgUI(string text, string title, MessageBoxButtons b, MessageBoxIcon i)
+        {
+            return OnUiWait(() => JfMsg.Show(text, title, b, i));
+        }
+        private void SetUiBusy(bool on)
+        {
+            foreach (var b in allBtns)
+            {
+                var st = b.Tag as BtnState;
+                if (st != null && freeDuringJob.Contains(st.Text)) continue;
+                b.Enabled = !on;
+                b.Invalidate();
+            }
+            foreach (var c in new Control[] { cboBrand, cboModel, cboProf, cboIface })
+                if (c != null) c.Enabled = !on;
+            Cursor = on ? Cursors.AppStarting : Cursors.Default;
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (busy && e.CloseReason == CloseReason.UserClosing)
+            {
+                if (JfMsg.Show("กำลังทำงานกับกล่องอยู่ (อาจกำลังอัดไฟล์)" + "\r\n" + "ปิดโปรแกรมตอนนี้อาจทำให้กล่องเสียหาย" + "\r\n\r\n" + "ปิดจริงหรือไม่?", "กำลังทำงาน", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+            base.OnFormClosing(e);
+        }
 
         // แปลงค่าเป็น N ไบต์ big-endian (N = 1..4)
         private byte[] AddrN(uint v, int nbytes)
@@ -1442,8 +1531,7 @@ namespace JetFlash.Jet
                     return true;
                 if (rp.Length < 5 || rp[4] == 0)
                     return true;
-                Application.DoEvents();
-                System.Threading.Thread.Sleep(200);
+                                System.Threading.Thread.Sleep(200);
             }
             return true;
         }
@@ -1560,8 +1648,7 @@ namespace JetFlash.Jet
                             got.Add(r[i]);
                     }
                     SetProgress(label, (int)((doneBefore + got.Count) * 100L / Math.Max(1L, total)));
-                    Application.DoEvents();
-                }
+                                    }
             }
             else
             {
@@ -1602,8 +1689,7 @@ namespace JetFlash.Jet
                     }
                     bsc = (byte)(bsc + 1 & 0xFF);
                     SetProgress(label, (int)((doneBefore + got.Count) * 100L / Math.Max(1L, total)));
-                    Application.DoEvents();
-                }
+                                    }
                 Uds(new byte[] { 0x37 }, 3000);
             }
             return got.ToArray();
@@ -1733,8 +1819,7 @@ namespace JetFlash.Jet
             if (!ProfileReady(false) || !ConnectedForProfile())
                 return;
             var p = curProf;
-            busy = true;
-            try
+            RunJob("read", () =>
             {
                 Log("\r\n" + "[ดูดไฟล์] โปรไฟล์ " + p.Name + " · " + p.Dialect + " · " + p.Regions.Count + " region · " + p.ImageSize.ToString("N0") + " bytes");
                 if (!EnterSession(p.ReadSession, "read"))
@@ -1752,27 +1837,32 @@ namespace JetFlash.Jet
                 }
                 SetProgress("ดูดไฟล์เสร็จ", 100);
                 Log("  ดูดครบ " + img.Length.ToString("N0") + " bytes · CRC32 " + BinTools.Crc32(img).ToString("X8"));
-                var d = new SaveFileDialog();
-                d.Filter = "ECU bin (*.bin)|*.bin";
-                d.FileName = FlashProfiles.SafeFileName(p.Name + (!string.IsNullOrEmpty(sw) ? "_" + sw : "") + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm")) + ".bin";
-                if (d.ShowDialog() == DialogResult.OK)
+                string suggested = FlashProfiles.SafeFileName(p.Name + (!string.IsNullOrEmpty(sw) ? "_" + sw : "") + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm")) + ".bin";
+                // ถามที่บันทึกบนหน้าต่างหลัก (ไฟล์ที่ดูดมาเก็บในหน่วยความจำแล้ว ไม่หาย)
+                OnUiWait(() =>
                 {
-                    File.WriteAllBytes(d.FileName, img);
-                    fileBuf = img;
-                    fileName = d.FileName;
-                    Log("  บันทึก -> " + d.FileName);
-                    Hist.Add("ดูดไฟล์ [" + p.Name + "] " + img.Length + " bytes -> " + d.FileName);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("  ผิดพลาด: " + ex.Message);
-            }
-            finally
-            {
-                busy = false;
-                SetProgress("พร้อม", 0);
-            }
+                    using (var d = new SaveFileDialog())
+                    {
+                        d.Filter = "ECU bin (*.bin)|*.bin";
+                        d.FileName = suggested;
+                        if (d.ShowDialog(this) == DialogResult.OK)
+                        {
+                            File.WriteAllBytes(d.FileName, img);
+                            fileBuf = img;
+                            fileName = d.FileName;
+                            Log("  บันทึก -> " + d.FileName);
+                            Hist.Add("ดูดไฟล์ [" + p.Name + "] " + img.Length + " bytes -> " + d.FileName);
+                        }
+                        else
+                        {
+                            fileBuf = img;
+                            fileName = suggested;
+                            Log("  ยังไม่บันทึก — ไฟล์อยู่ในโปรแกรมแล้ว กด 'บันทึกไฟล์' ได้ภายหลัง");
+                        }
+                    }
+                    return true;
+                });
+            });
         }
 
         private void OnWriteFlash(object s, EventArgs e)
@@ -1789,14 +1879,17 @@ namespace JetFlash.Jet
             if (od.ShowDialog() != DialogResult.OK)
                 return;
             byte[] data = File.ReadAllBytes(od.FileName);
+            string srcName = od.FileName;
+            RunJob("write", () =>
+            {
 
             // ---- ตรวจก่อนอัด ----
-            Log("\r\n" + "[ตรวจก่อนอัด] " + Path.GetFileName(od.FileName));
+            Log("\r\n" + "[ตรวจก่อนอัด] " + Path.GetFileName(srcName));
             long need = p.FileSize > 0L ? p.FileSize : p.ImageSize;
             if (data.Length != need)
             {
                 Log("  ✗ ขนาดไฟล์ " + data.Length.ToString("N0") + " bytes ไม่ตรงกับโปรไฟล์ (" + need.ToString("N0") + " bytes) — หยุด");
-                JfMsg.Show("ขนาดไฟล์ไม่ตรงกับโปรไฟล์ของรุ่นนี้" + "\r\n" + "ไฟล์: " + data.Length.ToString("N0") + " bytes · ต้องเป็น: " + need.ToString("N0") + " bytes" + "\r\n" + "อาจเป็นไฟล์ผิดรุ่น — ไม่อัด", "ไฟล์ไม่ตรง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MsgUI("ขนาดไฟล์ไม่ตรงกับโปรไฟล์ของรุ่นนี้" + "\r\n" + "ไฟล์: " + data.Length.ToString("N0") + " bytes · ต้องเป็น: " + need.ToString("N0") + " bytes" + "\r\n" + "อาจเป็นไฟล์ผิดรุ่น — ไม่อัด", "ไฟล์ไม่ตรง", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             Log("  ✓ ขนาดไฟล์ตรง");
@@ -1808,14 +1901,14 @@ namespace JetFlash.Jet
             double v = dev.ReadVBatt();
             if (v < 0d)
             {
-                if (JfMsg.Show("อ่านโวลต์จากสายไม่ได้" + "\r\n" + "ต่อชาร์จแบต/ตรวจโวลต์ด้วยมิเตอร์ให้ได้ ≥ " + p.MinVolt.ToString("0.0") + " V ก่อน — ทำต่อหรือไม่?", "โวลต์", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (MsgUI("อ่านโวลต์จากสายไม่ได้" + "\r\n" + "ต่อชาร์จแบต/ตรวจโวลต์ด้วยมิเตอร์ให้ได้ ≥ " + p.MinVolt.ToString("0.0") + " V ก่อน — ทำต่อหรือไม่?", "โวลต์", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                     return;
                 Log("  ! อ่านโวลต์ไม่ได้ (ผู้ใช้ยืนยันเอง)");
             }
             else if (v < p.MinVolt)
             {
                 Log("  ✗ โวลต์ " + v.ToString("0.0") + " V ต่ำกว่า " + p.MinVolt.ToString("0.0") + " V — หยุด (ต่อเครื่องชาร์จก่อน)");
-                JfMsg.Show("โวลต์แบต " + v.ToString("0.0") + " V ต่ำเกินไป (ต้อง ≥ " + p.MinVolt.ToString("0.0") + " V)" + "\r\n" + "ต่อเครื่องชาร์จ/แหล่งจ่ายไฟก่อนอัด", "โวลต์ต่ำ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MsgUI("โวลต์แบต " + v.ToString("0.0") + " V ต่ำเกินไป (ต้อง ≥ " + p.MinVolt.ToString("0.0") + " V)" + "\r\n" + "ต่อเครื่องชาร์จ/แหล่งจ่ายไฟก่อนอัด", "โวลต์ต่ำ", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             else
@@ -1846,11 +1939,11 @@ namespace JetFlash.Jet
                 swNote = "Software Number กล่อง (" + swEcu + ") ไม่พบในไฟล์ — อาจเป็นไฟล์ของ SW อื่น";
                 Log("  ! " + swNote);
             }
-            string msg = "อัดไฟล์ลงกล่องจริง" + "\r\n" + "\r\n" + "โปรไฟล์: " + p.Name + "\r\n" + "ไฟล์: " + Path.GetFileName(od.FileName) + " (" + data.Length.ToString("N0") + " bytes)" + "\r\n" + "Region: " + p.Regions.Count + (p.VerifyAfterWrite ? " · อ่านกลับเทียบหลังอัด" : "") + "\r\n";
+            string msg = "อัดไฟล์ลงกล่องจริง" + "\r\n" + "\r\n" + "โปรไฟล์: " + p.Name + "\r\n" + "ไฟล์: " + Path.GetFileName(srcName) + " (" + data.Length.ToString("N0") + " bytes)" + "\r\n" + "Region: " + p.Regions.Count + (p.VerifyAfterWrite ? " · อ่านกลับเทียบหลังอัด" : "") + "\r\n";
             if (!string.IsNullOrEmpty(swNote))
                 msg += "\r\n" + "⚠️ " + swNote + "\r\n";
             msg += "\r\n" + "ระหว่างอัด ห้ามดับสวิตช์/ถอดสาย · ยืนยันหรือไม่?";
-            if (JfMsg.Show(msg, "ยืนยันอัดไฟล์", MessageBoxButtons.YesNo, !string.IsNullOrEmpty(swNote) ? MessageBoxIcon.Warning : MessageBoxIcon.Question) != DialogResult.Yes)
+            if (MsgUI(msg, "ยืนยันอัดไฟล์", MessageBoxButtons.YesNo, !string.IsNullOrEmpty(swNote) ? MessageBoxIcon.Warning : MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 Log("  ยกเลิก");
                 return;
@@ -1858,10 +1951,9 @@ namespace JetFlash.Jet
             bool lockIt = false;
             if (p.LockRoutine != 0)
             {
-                lockIt = JfMsg.Show("ล็อคการอ่าน ECU หลังอัดเสร็จหรือไม่?" + "\r\n" + "(กันคนอื่นดูดไฟล์จูนออกไป)", "ล็อคการอ่าน", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                lockIt = MsgUI("ล็อคการอ่าน ECU หลังอัดเสร็จหรือไม่?" + "\r\n" + "(กันคนอื่นดูดไฟล์จูนออกไป)", "ล็อคการอ่าน", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             }
 
-            busy = true;
             bool started = false;
             bool finished = false;
             try
@@ -1950,8 +2042,7 @@ namespace JetFlash.Jet
                         off += n;
                         bsc = (byte)(bsc + 1 & 0xFF);
                         SetProgress("กำลังอัดไฟล์", (int)((done + off) * 100L / total));
-                        Application.DoEvents();
-                    }
+                                            }
                     if (Uds(new byte[] { 0x37 }, 5000) is null)
                         throw new Exception("RequestTransferExit (37) ไม่ผ่าน: " + NrcText());
                     done += rg.Size;
@@ -1979,7 +2070,7 @@ namespace JetFlash.Jet
                     Uds(new byte[] { 0x85, 0x1 }, 1500);
                 }
                 Log("  อัดครบ " + done.ToString("N0") + " bytes");
-                Hist.Add("อัดไฟล์ [" + p.Name + "] " + done + " bytes <- " + od.FileName);
+                Hist.Add("อัดไฟล์ [" + p.Name + "] " + done + " bytes <- " + srcName);
 
                 // ---- อ่านกลับเทียบ ----
                 if (p.VerifyAfterWrite)
@@ -1988,8 +2079,7 @@ namespace JetFlash.Jet
                     int t0 = Environment.TickCount;
                     while (Environment.TickCount - t0 < 3000)
                     {
-                        Application.DoEvents();
-                        System.Threading.Thread.Sleep(100);
+                                                System.Threading.Thread.Sleep(100);
                     }
                     byte[] back = null;
                     if (EnterSession(p.ReadSession, "read") && (!p.ReadNeedsSec || SecurityAccess(p)))
@@ -2021,7 +2111,7 @@ namespace JetFlash.Jet
                         else
                         {
                             Log("  ✗ ไม่ตรง " + bad.ToString("N0") + " bytes (แรกสุด 0x" + firstBad.ToString("X") + ")");
-                            JfMsg.Show("อ่านกลับแล้วข้อมูลไม่ตรงกับไฟล์ " + bad.ToString("N0") + " bytes" + "\r\n" + "ห้ามดับสวิตช์ — อัดซ้ำอีกครั้งทันที", "ตรวจซ้ำไม่ผ่าน", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            MsgUI("อ่านกลับแล้วข้อมูลไม่ตรงกับไฟล์ " + bad.ToString("N0") + " bytes" + "\r\n" + "ห้ามดับสวิตช์ — อัดซ้ำอีกครั้งทันที", "ตรวจซ้ำไม่ผ่าน", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
                 }
@@ -2033,14 +2123,14 @@ namespace JetFlash.Jet
                 if (started && !finished)
                 {
                     Log("  !!! อัดค้างกลางทาง — ห้ามดับสวิตช์/ถอดสาย · กดอัดไฟล์ซ้ำทันที");
-                    JfMsg.Show("อัดไฟล์ไม่จบ: " + ex.Message + "\r\n" + "\r\n" + "ห้ามดับสวิตช์หรือถอดสาย" + "\r\n" + "ตรวจไฟ/สาย แล้วกด 'อัดไฟล์' ซ้ำทันที", "อัดค้าง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MsgUI("อัดไฟล์ไม่จบ: " + ex.Message + "\r\n" + "\r\n" + "ห้ามดับสวิตช์หรือถอดสาย" + "\r\n" + "ตรวจไฟ/สาย แล้วกด 'อัดไฟล์' ซ้ำทันที", "อัดค้าง", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             finally
             {
-                busy = false;
                 SetProgress("พร้อม", 0);
             }
+            });
         }
 
         // ----- โปรไฟล์: เลือก / แก้ไข -----
