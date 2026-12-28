@@ -965,6 +965,8 @@ namespace JetFlash.Jet
                 lblConn.ForeColor = conn ? Color.FromArgb(120, 230, 160) : Color.FromArgb(150, 185, 220);
             }
             if (busy) return;   // งานเบื้องหลังใช้สายอยู่ — ห้ามส่งคำสั่งซ้อน
+            if (conn && dev.IsKLine)
+                dev.KeepAliveK();   // K-line: กันกล่องตัดการเชื่อมต่อเมื่อเงียบ
             if (conn)
             {
                 double v = dev.ReadVBatt();
@@ -1009,11 +1011,39 @@ namespace JetFlash.Jet
                         dev.RxId = curProf.RxId;
                         dev.Can29 = curProf.Can29;
                     }
+                    else
+                    {
+                        dev.KInit = curProf.KInit;
+                        dev.KTarget = curProf.KTarget;
+                        dev.KSource = curProf.KSource;
+                        dev.K5Addr = curProf.K5Addr;
+                    }
+                }
+                else
+                {
+                    dev.KInit = "FAST";
+                    dev.KTarget = 0x11;
+                    dev.KSource = 0xF1;
+                    dev.K5Addr = 0x33;
                 }
                 dev.OpenConnect(proto, baud);
                 connProf = curProf;
                 string pn = proto == J2534Device.ISO15765 ? "CAN " + baud / 1000L + "k " + dev.TxId.ToString("X3") + "/" + dev.RxId.ToString("X3") : "K-Line " + baud;
+                if (proto == J2534Device.ISO14230)
+                    pn += " · " + dev.KTarget.ToString("X2") + "/" + dev.KSource.ToString("X2");
                 Log("เชื่อมต่อ " + ifaceList[cboIface.SelectedIndex].Key + " สำเร็จ — " + curMod.Label + " [" + pn + "]" + (curProf is not null ? " · โปรไฟล์ " + curProf.Name : ""));
+                if (proto == J2534Device.ISO14230)
+                {
+                    if (dev.KInitOk)
+                    {
+                        Log("  K-line: " + dev.KInitInfo);
+                    }
+                    else
+                    {
+                        Log("  ! K-line: " + dev.KInitInfo);
+                        Log("    เช็ค: เปิดกุญแจ ON · สายขา 7 (K-line) · ลอง KInit=5BAUD หรือ KTarget อื่นในโปรไฟล์");
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -1382,7 +1412,35 @@ namespace JetFlash.Jet
 
         // ส่ง UDS/KWP แล้วรอผลบวก (จัดการ responsePending 0x78); คืน Nothing ถ้า negative/timeout
         private byte lastNrc = 0;
+        // K-line: ถ้ากล่องเงียบ (หลุด session) init ใหม่แล้วส่งซ้ำ 1 ครั้ง — เฉพาะคำสั่งที่ส่งซ้ำได้ปลอดภัย
         private byte[] Uds(byte[] req, int timeout)
+        {
+            var r = UdsOnce(req, timeout);
+            if (r is null && lastNrc == 0 && dev.IsKLine && SafeToRepeat(req))
+            {
+                Log("  K-line ไม่ตอบ — ปลุกกล่องใหม่ (" + dev.KInit + ") แล้วส่งซ้ำ");
+                if (dev.InitK())
+                    r = UdsOnce(req, timeout);
+                else
+                    Log("  " + dev.KInitInfo);
+            }
+            return r;
+        }
+        private static bool SafeToRepeat(byte[] req)
+        {
+            if (req is null || req.Length == 0)
+                return false;
+            switch (req[0])
+            {
+                case 0x10: case 0x1A: case 0x21: case 0x22: case 0x23: case 0x3E:
+                    return true;
+                case 0x27:
+                    return req.Length >= 2 && (req[1] & 1) == 1;   // ขอ seed ซ้ำได้ · ส่ง key ห้ามซ้ำ
+                default:
+                    return false;   // 31/34/35/36/37 ห้ามส่งซ้ำอัตโนมัติ
+            }
+        }
+        private byte[] UdsOnce(byte[] req, int timeout)
         {
             lastNrc = 0;
             dev.SendCmd(req);
@@ -1624,6 +1682,8 @@ namespace JetFlash.Jet
                 while (got.Count < rg.Size)
                 {
                     uint n = (uint)Math.Min(p.ReadBlock, rg.Size - got.Count);
+                    if (dev.IsKLine && n > 254U)
+                        n = 254U;   // K-line: ข้อความยาวได้ไม่เกิน 255 bytes
                     uint a = rg.Addr + (uint)got.Count;
                     var req = new List<byte>() { 0x23 };
                     if (p.IsKwp)
@@ -2104,7 +2164,7 @@ namespace JetFlash.Jet
                         throw new Exception("RequestDownload (34) ไม่ผ่าน: " + NrcText());
                     int maxBlk = ParseMaxBlock(rd, p.IsKwp);
                     int chunk = p.IsKwp ? maxBlk > 1 ? maxBlk - 1 : UDS_BLK : maxBlk > 2 ? maxBlk - 2 : UDS_BLK;
-                    chunk = Math.Min(chunk, 4000);
+                    chunk = Math.Min(chunk, dev.IsKLine ? 254 : 4000);
                     Log("    บล็อกละ " + chunk + " bytes");
                     byte bsc = 1;
                     int off = 0;

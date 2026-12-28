@@ -56,6 +56,11 @@ namespace JetFlash.Jet
         public int LockRoutine = 0;
         // ----- ล็อคการดูดไฟล์ -----
         public string LockRaw = "";
+        // ----- K-line -----
+        public string KInit = "FAST";   // FAST | 5BAUD | NONE
+        public byte KTarget = 0x11;
+        public byte KSource = 0xF1;
+        public byte K5Addr = 0x33;
         public byte LockSession = 0x3;
         public int UnlockRoutine = 0;
         public string UnlockRaw = "";
@@ -281,6 +286,21 @@ namespace JetFlash.Jet
                         case "checkraw":
                             p.CheckRaw = v;
                             break;
+                        case "kinit":
+                            p.KInit = v.ToUpperInvariant();
+                            break;
+                        case "ktarget":
+                            if (HexVal(v, ref u))
+                                p.KTarget = (byte)(u & 0xFF);
+                            break;
+                        case "ksource":
+                            if (HexVal(v, ref u))
+                                p.KSource = (byte)(u & 0xFF);
+                            break;
+                        case "k5baudaddr":
+                            if (HexVal(v, ref u))
+                                p.K5Addr = (byte)(u & 0xFF);
+                            break;
                         case "lockraw":
                             p.LockRaw = v;
                             break;
@@ -389,6 +409,13 @@ namespace JetFlash.Jet
                     errors.Add("หาไฟล์ Seed/Key DLL ไม่เจอ: " + SeedKeyPath());
                 }
             }
+            if (!IsCan)
+            {
+                if (KInit != "FAST" && KInit != "5BAUD" && KInit != "NONE")
+                    errors.Add("KInit ต้องเป็น FAST, 5BAUD หรือ NONE");
+                if (ReadMethod == "23" && ReadBlock > 254)
+                    errors.Add("K-line: ReadBlock ต้องไม่เกิน FE (254 bytes ต่อครั้ง)");
+            }
             foreach (var lp in LockPatches)
             {
                 if ((long)lp.FileOff + lp.Bytes.Length > ImageSize)
@@ -495,14 +522,26 @@ namespace JetFlash.Jet
             sb.AppendLine("# --- การสื่อสาร ---");
             sb.AppendLine("Bus=" + (isCan ? "CAN" : "KLINE") + "            # CAN | KLINE");
             sb.AppendLine("Baud=" + (isCan ? "500000" : "10400"));
-            sb.AppendLine("TxId=7E0             # CAN ID ที่ส่งไปกล่อง");
-            sb.AppendLine("RxId=7E8             # CAN ID ที่กล่องตอบ");
-            sb.AppendLine("Can29=0              # 1 = CAN ID 29 บิต");
-            sb.AppendLine("Dialect=UDS          # UDS (ISO 14229) | KWP (KWP2000)");
+            if (isCan)
+            {
+                sb.AppendLine("TxId=7E0             # CAN ID ที่ส่งไปกล่อง");
+                sb.AppendLine("RxId=7E8             # CAN ID ที่กล่องตอบ");
+                sb.AppendLine("Can29=0              # 1 = CAN ID 29 บิต");
+                sb.AppendLine("Dialect=UDS          # UDS (ISO 14229) | KWP (KWP2000)");
+            }
+            else
+            {
+                sb.AppendLine("Dialect=KWP          # K-line ใช้ KWP2000");
+                sb.AppendLine("KInit=FAST           # FAST (fast init) | 5BAUD | NONE");
+                sb.AppendLine("KTarget=11           # ที่อยู่กล่อง · 11 = ค่ามาตรฐาน ISO 14230 ของเครื่องยนต์ (ถ้าไม่ตอบให้ยืนยันกับข้อมูลรุ่น)");
+                sb.AppendLine("KSource=F1           # ที่อยู่ tester (มาตรฐาน F1)");
+                sb.AppendLine("K5BaudAddr=33        # ใช้เมื่อ KInit=5BAUD");
+                sb.AppendLine("# ความเร็ว K-line 10400 baud ≈ 1 KB/วินาที (ไฟล์ 512 KB ใช้ราว 9-10 นาที)");
+            }
             sb.AppendLine();
             sb.AppendLine("# --- session / ปลดล็อก ---");
-            sb.AppendLine("ReadSession=03       # UDS 03 = extended · KWP มักใช้ 86 หรือ 85");
-            sb.AppendLine("ProgSession=02       # UDS 02 = programming · KWP มักใช้ 85");
+            sb.AppendLine(isCan ? "ReadSession=03       # UDS 03 = extended" : "ReadSession=85       # KWP2000: 85 = programming · 86/87 = extended (ยืนยันกับกล่อง)");
+            sb.AppendLine(isCan ? "ProgSession=02       # UDS 02 = programming" : "ProgSession=85       # KWP2000: 85 = programming");
             sb.AppendLine("SecLevel=01          # ระดับ 27 xx (0 = ไม่ต้องปลดล็อก)");
             sb.AppendLine("ReadNeedsSec=1");
             sb.AppendLine("SeedKeyDll=          # ไฟล์ DLL มาตรฐาน GenerateKeyEx (วางในโฟลเดอร์ profiles หรือใส่ path เต็ม)");
@@ -511,7 +550,7 @@ namespace JetFlash.Jet
             sb.AppendLine();
             sb.AppendLine("# --- หน่วยความจำ ---");
             sb.AppendLine("ReadMethod=35        # 35 = RequestUpload · 23 = ReadMemoryByAddress");
-            sb.AppendLine("ReadBlock=           # ใช้กับ 23: จำนวน bytes ต่อครั้ง (hex)");
+            sb.AppendLine(isCan ? "ReadBlock=           # ใช้กับ 23: จำนวน bytes ต่อครั้ง (hex)" : "ReadBlock=           # ใช้กับ 23: bytes ต่อครั้ง (hex) · K-line สูงสุด FE");
             sb.AppendLine("ALFID=44             # UDS: หลักซ้าย = ไบต์ของ size, หลักขวา = ไบต์ของ address");
             sb.AppendLine("DFI=00               # 00 = ไม่บีบอัด/ไม่เข้ารหัส");
             sb.AppendLine("# Region=address,size[,fileOffset]   (ใส่ได้หลายบรรทัด · ไม่ใส่ fileOffset = ต่อท้ายกันในไฟล์)");

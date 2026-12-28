@@ -46,6 +46,28 @@ namespace JetFlash.Jet
         public POINTL ptMaxTrackSize;
     }
 
+    // ----- โครงสร้าง IOCTL ของ J2534 (ใช้กับ K-line) -----
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SCONFIG
+    {
+        public uint Parameter;
+        public uint Value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SCONFIG_LIST
+    {
+        public uint NumOfParams;
+        public IntPtr ConfigPtr;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SBYTE_ARRAY
+    {
+        public uint NumOfBytes;
+        public IntPtr BytePtr;
+    }
+
     public static class Native
     {
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]

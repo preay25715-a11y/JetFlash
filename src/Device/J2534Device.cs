@@ -25,6 +25,21 @@ namespace JetFlash.Jet
         private const uint FILTER_FLOW = 3U;   // FLOW_CONTROL_FILTER
         private const uint TX_PAD = 64U;     // ISO15765_FRAME_PAD
         private const uint READ_VBATT = 3U;
+        private const uint IOCTL_SET_CONFIG = 2U;
+        private const uint IOCTL_FIVE_BAUD_INIT = 4U;
+        private const uint IOCTL_FAST_INIT = 5U;
+        private const uint IOCTL_CLEAR_RX_BUFFER = 8U;
+        private const uint CFG_LOOPBACK = 3U;
+        private const uint RX_TX_MSG_TYPE = 1U;      // ข้อความสะท้อนของที่เราส่งเอง
+
+        // ----- K-line (ISO 14230 / KWP2000) -----
+        public byte KTarget = 0x11;    // ที่อยู่กล่อง (ค่ามาตรฐานเครื่องยนต์ = 11)
+        public byte KSource = 0xF1;    // ที่อยู่ tester (มาตรฐาน = F1)
+        public byte K5Addr = 0x33;     // ที่อยู่สำหรับ 5-baud init
+        public string KInit = "FAST";  // FAST | 5BAUD | NONE
+        public bool KInitOk = false;
+        public string KInitInfo = "";
+        public bool IsKLine => connected && curProto == ISO14230;
 
         private IntPtr hDll = IntPtr.Zero;
         private uint devID;
@@ -160,6 +175,11 @@ namespace JetFlash.Jet
             else
                 SetupPassFilter(protocol);
             connected = true;
+            if (protocol == ISO14230)
+            {
+                SetConfig(CFG_LOOPBACK, 0U);
+                InitK();
+            }
         }
 
         private void SetupPassFilter(uint proto)
@@ -221,6 +241,10 @@ namespace JetFlash.Jet
                 Array.Copy(payload, 0, full, 4, payload.Length);
                 m = MakeMsg(ISO15765, full, TX_PAD | CanFlags());
             }
+            else if (curProto == ISO14230)
+            {
+                m = MakeMsg(curProto, KwpFrame(payload), 0U);
+            }
             else
             {
                 m = MakeMsg(curProto, payload, 0U);
@@ -254,6 +278,12 @@ namespace JetFlash.Jet
                 int sz = (int)o.DataSize;
                 if (sz <= 0)
                     return new byte[] { };
+                if (curProto == ISO14230)
+                {
+                    if ((o.RxStatus & RX_TX_MSG_TYPE) != 0)
+                        return new byte[] { };   // ข้อความสะท้อนของเราเอง
+                    return KwpUnframe(o.Data, sz) ?? new byte[] { };
+                }
                 // CAN: ตัด 4 byte header ออก
                 int start = curProto == ISO15765 && sz >= 4 ? 4 : 0;
                 var b = new byte[(sz - start)];
@@ -264,6 +294,188 @@ namespace JetFlash.Jet
             {
                 Marshal.FreeHGlobal(p);
             }
+        }
+
+        // ===== K-line helpers =====
+        // ห่อ payload ด้วย header KWP2000: [fmt][target][source]([len]) — checksum สายเติมเอง
+        public byte[] KwpFrame(byte[] payload)
+        {
+            int n = payload.Length;
+            if (n > 255)
+                throw new Exception("ข้อความ K-line ยาวเกิน 255 bytes");
+            var l = new List<byte>(n + 4);
+            if (n <= 63)
+            {
+                l.Add((byte)(0x80 | n));
+                l.Add(KTarget);
+                l.Add(KSource);
+            }
+            else
+            {
+                l.Add(0x80);
+                l.Add(KTarget);
+                l.Add(KSource);
+                l.Add((byte)n);
+            }
+            l.AddRange(payload);
+            return l.ToArray();
+        }
+
+        // แกะ header KWP2000 คืนเฉพาะ payload · ข้อความที่ไม่ได้ส่งถึง tester คืน null
+        public byte[] KwpUnframe(byte[] d, int sz)
+        {
+            if (sz < 2)
+                return null;
+            byte fmt = d[0];
+            int hdr = 1;
+            if ((fmt & 0xC0) != 0)
+            {
+                if (sz < 3)
+                    return null;
+                if (d[1] != KSource)
+                    return null;   // ไม่ได้ส่งถึงเรา
+                hdr = 3;
+            }
+            int len = fmt & 0x3F;
+            if (len == 0)
+            {
+                if (sz <= hdr)
+                    return null;
+                len = d[hdr];
+                hdr += 1;
+            }
+            if (hdr + len > sz)
+                len = sz - hdr;   // ตัดส่วนเกิน (บางสายแถม checksum มาท้าย)
+            if (len <= 0)
+                return null;
+            var b = new byte[len];
+            Array.Copy(d, hdr, b, 0, len);
+            return b;
+        }
+
+        private void SetConfig(uint param, uint value)
+        {
+            if (fIoctl is null)
+                return;
+            var cfg = new SCONFIG { Parameter = param, Value = value };
+            IntPtr pc = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SCONFIG)));
+            IntPtr pl = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SCONFIG_LIST)));
+            try
+            {
+                Marshal.StructureToPtr(cfg, pc, false);
+                Marshal.StructureToPtr(new SCONFIG_LIST { NumOfParams = 1, ConfigPtr = pc }, pl, false);
+                fIoctl(chanID, IOCTL_SET_CONFIG, pl, IntPtr.Zero);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pl);
+                Marshal.FreeHGlobal(pc);
+            }
+        }
+
+        // ปลุกกล่อง K-line (fast init + StartCommunication หรือ 5-baud) — ผลเก็บไว้ใน KInitOk / KInitInfo
+        public bool InitK()
+        {
+            KInitOk = false;
+            KInitInfo = "";
+            if (fIoctl is null)
+            {
+                KInitInfo = "DLL ไม่มี PassThruIoctl";
+                return false;
+            }
+            string mode = (KInit ?? "FAST").ToUpperInvariant();
+            if (mode == "NONE")
+            {
+                KInitOk = true;
+                KInitInfo = "ไม่ init (KInit=NONE)";
+                return true;
+            }
+            try { fIoctl(chanID, IOCTL_CLEAR_RX_BUFFER, IntPtr.Zero, IntPtr.Zero); } catch { }
+            if (mode == "5BAUD")
+            {
+                IntPtr addr = Marshal.AllocHGlobal(1);
+                IntPtr keys = Marshal.AllocHGlobal(8);
+                IntPtr pin = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SBYTE_ARRAY)));
+                IntPtr pout = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SBYTE_ARRAY)));
+                try
+                {
+                    Marshal.WriteByte(addr, K5Addr);
+                    Marshal.StructureToPtr(new SBYTE_ARRAY { NumOfBytes = 1, BytePtr = addr }, pin, false);
+                    Marshal.StructureToPtr(new SBYTE_ARRAY { NumOfBytes = 2, BytePtr = keys }, pout, false);
+                    int r = fIoctl(chanID, IOCTL_FIVE_BAUD_INIT, pin, pout);
+                    if (r != 0)
+                    {
+                        KInitInfo = "5-baud init ไม่ผ่าน (" + r + ") " + LastError();
+                        return false;
+                    }
+                    KInitOk = true;
+                    KInitInfo = "5-baud init สำเร็จ · keybytes " + Marshal.ReadByte(keys).ToString("X2") + " " + Marshal.ReadByte(keys, 1).ToString("X2");
+                    return true;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pout);
+                    Marshal.FreeHGlobal(pin);
+                    Marshal.FreeHGlobal(keys);
+                    Marshal.FreeHGlobal(addr);
+                }
+            }
+            // FAST INIT: ส่ง StartCommunication (81) ระหว่าง wake-up pattern
+            var req = MakeMsg(ISO14230, KwpFrame(new byte[] { 0x81 }), 0U);
+            var resp = new PASSTHRU_MSG { Data = new byte[4128] };
+            IntPtr pi = Ptr(req);
+            IntPtr po = Ptr(resp);
+            try
+            {
+                int r = fIoctl(chanID, IOCTL_FAST_INIT, pi, po);
+                if (r != 0)
+                {
+                    KInitInfo = "fast init ไม่ผ่าน (" + r + ") " + LastError();
+                    return false;
+                }
+                var o = (PASSTHRU_MSG)Marshal.PtrToStructure(po, typeof(PASSTHRU_MSG));
+                var pl = KwpUnframe(o.Data, (int)o.DataSize);
+                if (pl is null || pl.Length == 0 || pl[0] != 0xC1)
+                {
+                    KInitInfo = "fast init: กล่องไม่ตอบ StartCommunication" + (pl is null ? "" : " (" + BitConverter.ToString(pl) + ")");
+                    return false;
+                }
+                KInitOk = true;
+                KInitInfo = "fast init สำเร็จ · keybytes " + (pl.Length >= 3 ? pl[1].ToString("X2") + " " + pl[2].ToString("X2") : "-");
+                return true;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pi);
+                Marshal.FreeHGlobal(po);
+            }
+        }
+
+        // คงการเชื่อมต่อ K-line (กล่องตัดเองถ้าเงียบเกิน ~5 วินาที)
+        public bool KeepAliveK()
+        {
+            if (!IsKLine)
+                return false;
+            try
+            {
+                SendCmd(new byte[] { 0x3E, 0x01 });
+                int until = Environment.TickCount + 300;
+                while (Environment.TickCount < until)
+                {
+                    var b = ReadResp(100);
+                    if (b is null)
+                        continue;
+                    if (b.Length > 0 && (b[0] == 0x7E || b[0] == 0x7F))
+                        return b[0] == 0x7E;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         // อ่านโวลต์แบตจากกล่องจริง (คืนเป็นโวลต์ หรือ -1 ถ้าอ่านไม่ได้)
