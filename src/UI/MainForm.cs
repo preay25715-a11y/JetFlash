@@ -11,6 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Threading;
 using System.Threading.Tasks;
+using Timer = System.Windows.Forms.Timer;
 
 namespace JetFlash.Jet
 {
@@ -1528,7 +1529,7 @@ namespace JetFlash.Jet
         {
             int na = p.Alfid & 0xF;
             int ns = p.Alfid >> 4 & 0xF;
-            var @out = new List<byte>((int)rg.Size);
+            var got = new List<byte>((int)rg.Size);
             if (p.ReadMethod == "23")
             {
                 while (got.Count < rg.Size)

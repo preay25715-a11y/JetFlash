@@ -11,6 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Threading;
 using System.Threading.Tasks;
+using Timer = System.Windows.Forms.Timer;
 
 namespace JetFlash.Jet
 {
